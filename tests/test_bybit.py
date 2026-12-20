@@ -97,6 +97,8 @@ class FakeBybit:
         if path == "/v5/position/trading-stop":
             self.sl[params["symbol"]] = params["stopLoss"]
             return ok({})
+        if path == "/v5/position/closed-pnl":
+            return ok({"list": [{"symbol": params["symbol"], "avgExitPrice": "94800", "updatedTime": "9999999999999"}]})
         raise AssertionError(f"unexpected {method} {path}")
 
 
@@ -198,3 +200,23 @@ class BybitErrorHandlingTests(unittest.TestCase):
             self.assertEqual(list(Path(d).iterdir()), [])     # nothing cached
             state["fail"] = False
             self.assertEqual(len(h.klines_1h("AUSDT", 0, 2500 * H)), 2500)
+
+
+class BybitStopFillTest(unittest.TestCase):
+    def test_exchange_stop_books_the_actual_fill(self):
+        from amagent.bybit import BybitBroker
+        from amagent.state import StateStore
+        fake = FakeBybit()
+        with mock.patch.object(bybit, "http_json", fake), \
+                mock.patch.dict("os.environ", {"BYBIT_API_KEY": "k", "BYBIT_API_SECRET": "s"}):
+            b = BybitBroker(StateStore(None, 0), demo=True)
+            b.open("BTCUSDT", "LONG", 0.002, 100000, 2, 95000.0)
+            fake.pos["BTCUSDT"] = 0          # Bybit's stop fired (filled below the stop)
+            fake.sl.pop("BTCUSDT")
+            b.check_stops({})
+        c = b.st["closed"][-1]
+        self.assertEqual(c["close_reason"], "exchange stop")
+        self.assertEqual(c["exit"], 94800.0)
+        # P&L uses 94,800 (the fill), not 95,000 (the stop): 0.002 x (94,800 - 100,000) = -10.4 before fees
+        self.assertLess(c["realized"], -10.4)
+        self.assertGreater(c["realized"], -10.4 - 0.5)

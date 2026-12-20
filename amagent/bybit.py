@@ -24,6 +24,7 @@ import logging
 import os
 import time
 import urllib.parse
+from datetime import datetime
 from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -430,12 +431,29 @@ class BybitBroker(PaperBroker):
         self._set_stop(symbol, stop)
         PaperBroker.update_stop(self, symbol, stop)
 
+    def exit_price(self, symbol: str, since_ms: int) -> Optional[float]:
+        """Actual average exit price of the latest close of `symbol` after since_ms (Bybit's
+        closed-P&L record), or None if Bybit has no such record yet."""
+        res = self._signed("GET", "/v5/position/closed-pnl", {"category": CATEGORY, "symbol": symbol, "limit": 10})
+        rows = [r for r in res.get("list") or [] if int(r.get("updatedTime") or 0) >= since_ms]
+        if not rows:
+            return None
+        latest = max(rows, key=lambda r: int(r["updatedTime"]))
+        return float(latest["avgExitPrice"]) or None
+
     def check_stops(self, prices: Dict[str, float]) -> None:
         live = self.exchange_positions()
         for sym in list(self.st["positions"]):
             if sym not in live:
                 pos = self.st["positions"][sym]
-                self._record_reduce(sym, 1.0, pos["stop"], "exchange stop (reconciled)")
+                fill = None
+                try:
+                    opened = datetime.fromisoformat(pos["opened"]) if pos.get("opened") else None
+                    fill = self.exit_price(sym, int(opened.timestamp() * 1000) if opened else 0)
+                except Exception as exc:  # fall back to the stop price, but say so
+                    log.warning("%s: could not read the exit price from Bybit: %s", sym, exc)
+                self._record_reduce(sym, 1.0, fill or pos["stop"],
+                                    "exchange stop" if fill else "exchange stop (stop price, fill unknown)")
 
     def apply_funding(self, rates: Dict[str, float], prices: Dict[str, float]) -> None:
         pass  # Bybit settles funding into the account
