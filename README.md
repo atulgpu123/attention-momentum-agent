@@ -151,6 +151,33 @@ winners (removing the best three trades leaves roughly zero), and the 90% range 
 Run it on paper or demo money for at least 4–8 weeks and compare live results with these numbers
 before risking anything; if you do go live, start at 1% risk per trade (`risk.risk_per_trade_pct`).
 
+### Trailing stop (tested 2026-12-21) and weekly self-tuning
+
+Fourteen trailing-stop settings were compared over 3 years (Binance, 12 quarters), and the
+leaders re-checked on Bybit and against neighbouring settings. New default: **trail 7.5% below
+the best price, starting from +20% ROE, without the "sell half after a give-back" rule.**
+
+| Setting | Median quarter | Worst quarter | 3 years | Worst drawdown | Without best 3 | Bybit 1y (median / worst / dd) |
+|---|---|---|---|---|---|---|
+| Old: trail 10% from +40% ROE | +3.9 | -15.9 | +143 | 31 | +60 | +12.4 / -17.1 / 27 |
+| **New: trail 7.5% from +20% ROE** | **+7.9** | **-11.4** | **+196** | **25** | **+93** | **+12.3 / -13.7 / 24** |
+| Trail 15% from +40% | +6.9 | -11.5 | +219 | 30 | +93 | +21.7 / -22.2 / 35 (fails Bybit) |
+| Trail 5% (too tight) | +4.5 | -14.3 | +101 | 31 | +34 | — |
+| Trail 25% (too loose) | +4.6 | -16.8 | +120 | 36 | -6 | — |
+
+The gain is mostly in the bad times (worst quarter, drawdown); the good quarters are similar.
+
+**Weekly self-tuning** (`amagent/tuner.py`, `python3 -m amagent tune`, scheduled by
+`deploy/install-tuner-macos.sh` for Sundays 04:00): re-tests the current settings against
+one-step changes to the trail, when it starts, the breakeven point, the stop width and the
+no-chase filter on the latest year, and adopts at most one change, only if it raises the
+median quarter by 1 point or more without worsening the worst quarter, the drawdown, the
+profit without the best three trades or the total. It never touches risk per trade, leverage
+or position count. Adopted settings live in `data/learned.json` (`tune --show`,
+`tune --revert`), every run is logged in `data/learned_history.jsonl` and sent to Telegram,
+along with how much of their best profit the backtest's and the paper agent's trades kept.
+The Lana forward test ignores learned settings.
+
 ### Three-year walk-forward (Binance, 1,095 days to 2026-12-20, 12 quarters run separately)
 
 | Setup | Median quarter | Worst quarter | Losing quarters | 3 years | Worst drawdown | Without best 3 | 90% range |

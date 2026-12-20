@@ -5,7 +5,7 @@ from amagent.backtest import Backtester, Series
 from amagent.config import load_config
 from amagent.history import HOUR_MS
 
-BASE = load_config()
+BASE = load_config(learned=False)
 T0 = 1_700_000_000_000 // (4 * HOUR_MS) * (4 * HOUR_MS)  # 4h aligned
 
 

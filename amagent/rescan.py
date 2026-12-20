@@ -67,7 +67,8 @@ def assess(pos: Dict[str, Any], price: float, trend_4h: List[int], cfg: Dict[str
         return Decision(CLOSE, 1.0, None, f"within {c['liq_alert_frac']:.0%} of liquidation (~{liq:.6g})")
 
     # 2. emergency give-back
-    if peak >= c["emergency_from_roe_pct"] and roe < c["emergency_to_roe_pct"]:
+    if c.get("emergency_from_roe_pct") is not None and peak >= c["emergency_from_roe_pct"] \
+            and roe < c["emergency_to_roe_pct"]:
         return Decision(TAKE_PROFIT, c["emergency_sell_frac"], None,
                         f"ROE fell from {peak:.1f}% to {roe:.1f}%: sell {c['emergency_sell_frac']:.0%}")
 

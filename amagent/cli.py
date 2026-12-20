@@ -157,6 +157,40 @@ def cmd_backtest(args: argparse.Namespace) -> None:
     print(f"\nwritten to {out}")
 
 
+def cmd_tune(args: argparse.Namespace) -> None:
+    from .config import LEARNED_FILE
+    from .notify import send_text
+    if args.revert:
+        if LEARNED_FILE.exists():
+            LEARNED_FILE.unlink()
+            print("learned settings removed: back to config/default.json (restart the agent)")
+        else:
+            print("no learned settings")
+        return
+    if args.show:
+        print(LEARNED_FILE.read_text() if LEARNED_FILE.exists() else "no learned settings (using defaults)")
+        return
+    from .tuner import summary, tune
+    cfg = load_config(args.config)
+    if args.days:
+        cfg["tuning"]["days"] = args.days
+    report = tune(cfg, dry_run=args.dry_run)
+    print(f"{'candidate':42s} {'median':>7s} {'worst':>7s} {'total':>6s} {'dd':>4s} {'ex3':>5s}  verdict")
+    for r in report["results"]:
+        verdict = "current" if r["name"] == "current" else ("PASS" if not r["fails"] else r["fails"][0])
+        print(f"{r['name']:42s} {r['median_q']:7.1f} {r['worst_q']:7.1f} {r['total']:6.0f} "
+              f"{r['max_dd']:4.0f} {r['ex_best3']:5.0f}  {verdict}")
+    text = summary(report)
+    print("\n" + text)
+    if not args.dry_run:
+        send_text(text)
+        out = DATA_DIR / "tuning" / (report["time"].replace(":", "") + ".json")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(report, indent=1, default=str))
+    if report["adopted"] and not args.dry_run:
+        sys.exit(3)   # tells the weekly job to restart the paper agent
+
+
 def cmd_smoke(args: argparse.Namespace) -> None:
     from .smoke import run_smoke_test
     ex = _exchange(args, load_config(args.config))
@@ -212,6 +246,13 @@ def main(argv: Optional[List[str]] = None) -> None:
     b.add_argument("--top", type=int, help="universe size by current volume")
     b.add_argument("--symbols", help="comma-separated explicit universe")
     b.set_defaults(func=cmd_backtest)
+
+    t = sub.add_parser("tune", help="weekly self-test: adopt a better exit/entry setting if the backtest proves it")
+    t.add_argument("--dry-run", action="store_true", help="test and report, change nothing")
+    t.add_argument("--days", type=int, help="history length (default config tuning.days)")
+    t.add_argument("--show", action="store_true", help="print the settings learned so far")
+    t.add_argument("--revert", action="store_true", help="drop all learned settings")
+    t.set_defaults(func=cmd_tune)
 
     sm = sub.add_parser("smoke-test", help="order lifecycle check on Binance testnet or Bybit demo (needs test keys)")
     sm.add_argument("--symbol", default="BTCUSDT")

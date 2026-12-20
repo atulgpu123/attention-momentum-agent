@@ -59,13 +59,13 @@
     "interval_minutes": 15,
     "stage1_roe_pct": 10.0,
     "stage2_roe_pct": 20.0,
-    "stage3_roe_pct": 40.0,
+    "stage3_roe_pct": 20.0,
     "stage1_sell_frac": 0.0,
     "stage2_sell_frac": 0.0,
     "stage3_sell_frac": 0.0,
     "stage2_lock_pct": 3.0,
-    "trail_pct": 10.0,
-    "emergency_from_roe_pct": 20.0,
+    "trail_pct": 7.5,
+    "emergency_from_roe_pct": null,
     "emergency_to_roe_pct": 10.0,
     "emergency_sell_frac": 0.5,
     "liq_alert_frac": 0.3,
@@ -205,5 +205,14 @@
     "enabled": false,
     "symbol": "BTCUSDT",
     "sma_days": 20
+  },
+  "use_learned": true,
+  "tuning": {
+    "days": 365,
+    "quarters": 4,
+    "universe_top_n": 200,
+    "min_gain_pct": 1.0,
+    "max_dd_increase_pct": 1.0,
+    "days_real_trades": 30
   }
 }

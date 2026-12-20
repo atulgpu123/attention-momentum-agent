@@ -1,4 +1,5 @@
 {
+  "use_learned": false,
   "_about": "Forward test of 'Lana v1' on Bybit demo money. See amagent/scoring_lana.py.",
   "instance": "bybit-lana-demo",
   "exchange": "bybit",

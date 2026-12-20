@@ -62,6 +62,23 @@ def telegram_notifier(events: Iterable[str], tag: str) -> Optional[Callable[[str
     return send
 
 
+def send_text(text: str) -> bool:
+    """Send a plain Telegram message if Telegram is set up. Never raises."""
+    saved = _saved_settings()
+    token = os.environ.get("TELEGRAM_BOT_TOKEN") or saved.get("TELEGRAM_BOT_TOKEN")
+    chat = os.environ.get("TELEGRAM_CHAT_ID") or saved.get("TELEGRAM_CHAT_ID")
+    if not token or not chat:
+        return False
+    body = urllib.parse.urlencode({"chat_id": chat, "text": text[:4000]}).encode()
+    try:
+        http_json(f"https://api.telegram.org/bot{token}/sendMessage", method="POST", data=body,
+                  retries=1, headers={"Content-Type": "application/x-www-form-urlencoded"})
+        return True
+    except Exception as exc:
+        log.warning("telegram message failed: %s", exc)
+        return False
+
+
 def macos_notifier(events: Iterable[str], tag: str) -> Optional[Callable[[str, Dict[str, Any]], None]]:
     """Desktop notifications on macOS (no account needed)."""
     if sys.platform != "darwin":

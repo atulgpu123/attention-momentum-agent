@@ -13,7 +13,7 @@ from amagent.risk import RiskGuard, size_position
 from amagent.scoring import CANDIDATE, LONG, SHORT, STRONG, WATCHLIST, score_candidate
 from amagent.state import StateStore
 
-CFG = load_config()
+CFG = load_config(learned=False)
 
 
 def feat(**kw):
@@ -168,10 +168,24 @@ class RescanTests(unittest.TestCase):
         self.assertAlmostEqual(d.sell_fraction, 0.3)
 
     def test_emergency_give_back(self):
+        cfg = copy.deepcopy(CFG)  # optional rule, off in the defaults since 2026-12-21
+        cfg["rescan"]["emergency_from_roe_pct"] = 20.0
         p = self.pos(peak_roe=30.0)
-        d = assess(p, 101.0, [1, 1, 1], CFG)  # ROE 5% after 30% peak
+        d = assess(p, 101.0, [1, 1, 1], cfg)  # ROE 5% after 30% peak
         self.assertEqual(d.action, TAKE_PROFIT)
         self.assertAlmostEqual(d.sell_fraction, 0.5)
+
+    def test_emergency_give_back_off_by_default(self):
+        d = assess(self.pos(peak_roe=30.0), 101.0, [1, 1, 1], CFG)
+        self.assertEqual(d.action, HOLD)
+
+    def test_trail_starts_at_20pct_roe(self):
+        # 5x, entry 100, price 105 -> ROE 25%; best price 106 -> trail 7.5% below = 98.05,
+        # lock entry +3% = 103 is tighter, so 103 wins; at best 120 the trail (111) wins
+        d = assess(self.pos(best_price=106.0), 105.0, [1, 1, 1], CFG)
+        self.assertAlmostEqual(d.new_stop, 103.0)
+        d = assess(self.pos(best_price=120.0), 118.0, [1, 1, 1], CFG)
+        self.assertAlmostEqual(d.new_stop, 111.0)
 
     def test_near_liquidation_closes(self):
         d = assess(self.pos(), 82.0, [-1, -1, -1], CFG)  # liq ~80
