@@ -1,0 +1,88 @@
+{
+  "universe": {
+    "quote_asset": "USDT",
+    "min_quote_volume_usd": 20000000,
+    "gainers_top_n": 15,
+    "oi_scan_top_n": 40,
+    "max_candidates": 30
+  },
+  "scoring": {
+    "gainer_top_rank": 5,
+    "oi_surge_pct": 20.0,
+    "oi_mild_pct": 10.0,
+    "oi_flat_price_pct": 5.0,
+    "momentum_strong_pct": 50.0,
+    "momentum_solid_pct": 15.0,
+    "momentum_negative_pct": -15.0,
+    "volume_heavy_usd": 100000000,
+    "volume_gate_usd": 20000000,
+    "funding_squeeze": -0.0005,
+    "funding_crowded": 0.0003,
+    "funding_extreme": 0.001,
+    "velocity_hot": 1.5,
+    "velocity_ok": 1.0,
+    "velocity_dead": 0.4,
+    "young_listing_days": 180,
+    "high_atr_pct": 8.0,
+    "pullback_min_pct": 5.0,
+    "pullback_max_pct": 20.0,
+    "strong_score": 11,
+    "candidate_score": 7
+  },
+  "risk": {
+    "stop_mode": "percent",
+    "stop_pct": 4.0,
+    "fixed_loss_usd": 20.0,
+    "max_leverage": 5,
+    "candidate_leverage": 3,
+    "first_trade_leverage": 3,
+    "max_position_pct": 20.0,
+    "max_concurrent": 5,
+    "min_notional_usd": 10.0,
+    "max_trades_per_day": 10,
+    "max_daily_loss_pct": 10.0,
+    "max_weekly_drawdown_pct": 20.0,
+    "new_listing_days": 7,
+    "new_listing_stop_mult": 1.75,
+    "trade_verdicts": ["STRONG_CANDIDATE"]
+  },
+  "rescan": {
+    "interval_minutes": 15,
+    "stage1_roe_pct": 5.0,
+    "stage2_roe_pct": 10.0,
+    "stage3_roe_pct": 20.0,
+    "stage1_sell_frac": 0.05,
+    "stage2_sell_frac": 0.10,
+    "stage3_sell_frac": 0.15,
+    "stage2_lock_pct": 3.0,
+    "trail_pct": 5.0,
+    "emergency_from_roe_pct": 20.0,
+    "emergency_to_roe_pct": 10.0,
+    "emergency_sell_frac": 0.5,
+    "liq_alert_frac": 0.3
+  },
+  "loop": {
+    "scan_interval_minutes": 30,
+    "tick_seconds": 60
+  },
+  "paper": {
+    "starting_balance": 1000.0,
+    "taker_fee": 0.0005
+  },
+  "live": {
+    "testnet": true
+  },
+  "attention": {
+    "ttl_hours": 24
+  },
+  "llm": {
+    "enabled": false,
+    "model": "claude-opus-5-5",
+    "effort": "low",
+    "max_candidates": 8
+  },
+  "http": {
+    "delay_seconds": 0.15,
+    "timeout_seconds": 15
+  }
+}

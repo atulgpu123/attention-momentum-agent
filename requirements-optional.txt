@@ -1,0 +1,2 @@
+# Only needed for the optional Claude review layer (--llm)
+anthropic

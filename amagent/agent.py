@@ -1,0 +1,162 @@
+"""Orchestrator: scan -> (optional Claude veto) -> risk checks -> open; rescan open positions."""
+from __future__ import annotations
+
+import json
+import logging
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List
+
+from . import llm_review
+from .attention import AttentionStore
+from .binance_public import HttpError, PublicClient
+from .broker import PaperBroker
+from .discovery import Scanner
+from .rescan import ALERT, CLOSE, TAKE_PROFIT, assess
+from .risk import RiskGuard, size_position
+from .scoring import Scored
+from .features import candle_direction
+
+log = logging.getLogger(__name__)
+
+
+class Agent:
+    def __init__(self, cfg: Dict[str, Any], client: PublicClient, broker: PaperBroker,
+                 attention: AttentionStore, reports_dir: Path, use_llm: bool = False):
+        self.cfg = cfg
+        self.client = client
+        self.broker = broker
+        self.store = broker.store
+        self.attention = attention
+        self.guard = RiskGuard(cfg["risk"])
+        self.scanner = Scanner(client, cfg)
+        self.reports_dir = reports_dir
+        self.use_llm = use_llm or cfg["llm"]["enabled"]
+
+    # --- scanning ---
+    def scan(self) -> List[Scored]:
+        results = self.scanner.scan(self.attention.signals())
+        self._write_report(results)
+        return results
+
+    def _write_report(self, results: List[Scored]) -> Path:
+        self.reports_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        path = self.reports_dir / f"scan-{stamp}.json"
+        path.write_text(json.dumps([r.summary() for r in results], indent=2))
+        return path
+
+    def act(self, results: List[Scored], dry_run: bool = False) -> List[str]:
+        picks = [r for r in results if r.verdict in self.cfg["risk"]["trade_verdicts"]
+                 and r.direction in ("LONG", "SHORT") and r.leverage > 0]
+        if not picks:
+            return []
+        reviews = llm_review.review(picks, self.cfg) if self.use_llm else {}
+        prices = self.client.futures_prices()
+        equity = self.broker.equity(prices)
+        opened: List[str] = []
+        for r in picks:
+            rv = reviews.get(r.symbol)
+            if rv and rv["decision"] == "skip":
+                self.store.log("llm_skip", symbol=r.symbol, reason=rv["reason"])
+                log.info("%s skipped by review: %s", r.symbol, rv["reason"])
+                continue
+            ok, why = self.guard.can_open(self.store.data, r.symbol, equity)
+            if not ok:
+                log.info("%s not opened: %s", r.symbol, why)
+                if why.startswith("paused") or why.startswith("kill"):
+                    break
+                continue
+            price = prices.get(r.symbol) or (r.features.last_price if r.features else 0)
+            lev = self.guard.leverage_for(self.store.data, r.leverage)
+            new_listing = bool(r.features and r.features.listing_age_days is not None
+                               and r.features.listing_age_days <= self.cfg["risk"]["new_listing_days"])
+            sizing = size_position(self.store.data["balance"], price, r.direction, lev,
+                                   self.cfg["risk"], new_listing)
+            if not sizing:
+                log.info("%s: position too small, skipped", r.symbol)
+                continue
+            if dry_run:
+                log.info("[dry-run] would open %s %s qty=%.6g @ %.6g lev=%dx stop=%.6g risk=$%.2f",
+                         r.direction, r.symbol, sizing.qty, price, lev, sizing.stop_price, sizing.risk_usd)
+                continue
+            self.broker.open(r.symbol, r.direction, sizing.qty, price, lev, sizing.stop_price,
+                             meta={"score": r.score, "reasons": r.reasons,
+                                   "review": rv["reason"] if rv else None})
+            opened.append(r.symbol)
+        self.store.save()
+        return opened
+
+    # --- position management ---
+    def rescan(self) -> List[Dict[str, Any]]:
+        out = []
+        prices = self.client.futures_prices()
+        self.broker.check_stops(prices)
+        for sym, pos in list(self.store.data["positions"].items()):
+            price = prices.get(sym)
+            if price is None:
+                continue
+            try:
+                k4h = self.client.klines(sym, "4h", 4)
+            except HttpError as exc:
+                log.warning("rescan %s: %s", sym, exc)
+                continue
+            trend = [candle_direction(k) for k in k4h[-4:-1]]
+            d = assess(pos, price, trend, self.cfg)
+            if d.new_stop is not None:
+                self.broker.update_stop(sym, d.new_stop)
+            if d.action == TAKE_PROFIT:
+                self.broker.reduce(sym, d.sell_fraction, price, d.reason)
+            elif d.action == CLOSE:
+                self.broker.close(sym, price, d.reason)
+            elif d.action == ALERT:
+                self.store.log("alert", symbol=sym, reason=d.reason)
+            self.store.log("rescan", symbol=sym, action=d.action, price=price, reason=d.reason)
+            out.append({"symbol": sym, "action": d.action, "reason": d.reason})
+        equity = self.broker.equity(prices)
+        reason = self.guard.check_limits(self.store.data, equity)
+        if reason:
+            self.store.log("paused", reason=reason)
+            log.warning("trading paused: %s", reason)
+        self.store.save()
+        return out
+
+    def kill(self) -> None:
+        prices = self.client.futures_prices()
+        self.broker.close_all(prices, "kill switch")
+        self.store.data["killed"] = True
+        self.store.log("kill")
+        self.store.save()
+
+    def resume(self) -> None:
+        self.store.data.update(killed=False, paused_until=None, needs_review=False)
+        self.store.log("resume")
+        self.store.save()
+
+    # --- loop ---
+    def run_forever(self, dry_run: bool = False) -> None:
+        loop = self.cfg["loop"]
+        scan_every = loop["scan_interval_minutes"] * 60
+        rescan_every = self.cfg["rescan"]["interval_minutes"] * 60
+        last_scan = last_rescan = 0.0
+        log.info("agent running (%s broker, scan every %dm, rescan every %dm)", self.broker.name,
+                 loop["scan_interval_minutes"], self.cfg["rescan"]["interval_minutes"])
+        while True:
+            now = time.monotonic()
+            try:
+                if now - last_rescan >= rescan_every:
+                    for row in self.rescan():
+                        log.info("rescan %s: %s (%s)", row["symbol"], row["action"], row["reason"])
+                    last_rescan = now
+                else:
+                    self.broker.check_stops(self.client.futures_prices())
+                    self.store.save()
+                if now - last_scan >= scan_every:
+                    results = self.scan()
+                    opened = self.act(results, dry_run=dry_run)
+                    log.info("scan: %d scored, opened %s", len(results), opened or "none")
+                    last_scan = now
+            except (HttpError, OSError) as exc:
+                log.error("loop error: %s", exc)
+            time.sleep(loop["tick_seconds"])
