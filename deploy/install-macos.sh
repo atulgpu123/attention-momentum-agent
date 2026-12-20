@@ -4,7 +4,14 @@
 #   ./deploy/install-macos.sh --live     # testnet/live: export BINANCE_API_KEY/SECRET first
 # Stop/remove: ./deploy/uninstall-macos.sh
 set -euo pipefail
-REPO="$(cd "$(dirname "$0")/.." && pwd)"
+SRC="$(cd "$(dirname "$0")/.." && pwd)"
+# macOS blocks background services from reading ~/Downloads, ~/Documents and ~/Desktop,
+# so the agent runs from a copy in ~/.amagent/app. Re-run this script after code changes.
+REPO="$HOME/.amagent/app"
+mkdir -p "$REPO"
+rsync -a --delete --exclude data --exclude .git "$SRC/" "$REPO/"
+mkdir -p "$REPO/data"
+[[ -f "$SRC/data/attention.json" && ! -f "$REPO/data/attention.json" ]] && cp "$SRC/data/attention.json" "$REPO/data/"
 MODE="paper"; EXTRA=""
 if [[ "${1:-}" == "--live" ]]; then MODE="live"; EXTRA="<string>--live</string>"; fi
 LABEL="com.amagent.${MODE}"
@@ -37,5 +44,7 @@ PL
 chmod 600 "$PLIST"   # may contain API keys
 launchctl bootout "gui/$(id -u)/${LABEL}" 2>/dev/null || true
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
-echo "installed ${LABEL}; logs: ${REPO}/data/logs/${MODE}.log"
+echo "installed ${LABEL} (running from ${REPO})"
+echo "logs:   ${REPO}/data/logs/${MODE}.log"
+echo "status: cd ${REPO} && python3 -m amagent status"
 echo "note: macOS sleep pauses the agent. Keep the Mac awake (e.g. 'caffeinate -s') or use a server."

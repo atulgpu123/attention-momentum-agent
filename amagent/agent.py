@@ -163,7 +163,9 @@ class Agent:
         loop = self.cfg["loop"]
         scan_every = loop["scan_interval_minutes"] * 60
         rescan_every = self.cfg["rescan"]["interval_minutes"] * 60
-        last_scan = last_rescan = 0.0
+        # -inf, not 0.0: time.monotonic() can be smaller than an interval (it excludes sleep
+        # on macOS), which would silently delay the first scan
+        last_scan = last_rescan = float("-inf")
         log.info("agent running (%s broker, scan every %dm, rescan every %dm)", self.broker.name,
                  loop["scan_interval_minutes"], self.cfg["rescan"]["interval_minutes"])
         while True:

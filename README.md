@@ -167,7 +167,10 @@ message it once, then read your chat id from `https://api.telegram.org/bot<TOKEN
 
 ## Run it 24/7
 - **macOS:** `./deploy/install-macos.sh` (paper) or `./deploy/install-macos.sh --live` with keys
-  exported. Logs in `data/logs/`. Remove with `./deploy/uninstall-macos.sh`. A sleeping Mac pauses
+  exported. macOS blocks background services from reading ~/Downloads, so the installer copies the
+agent to `~/.amagent/app` and runs it from there (state and logs in `~/.amagent/app/data/`;
+check it with `cd ~/.amagent/app && python3 -m amagent status`). Re-run the installer after
+code changes. Remove with `./deploy/uninstall-macos.sh`. A sleeping Mac pauses
   the agent; exchange stops still protect live positions.
 - **Linux server:** `deploy/amagent.service` (systemd).
 - **Docker:** `docker build -t amagent . && docker run -d --restart=always -v $PWD/data:/app/data --env-file .env amagent run`
