@@ -225,6 +225,9 @@ class FuturesBroker(PaperBroker):
             "stopPrice": self._round(pos["symbol"], pos["stop"], "tick"), "closePosition": "true",
             "workingType": "MARK_PRICE"})
 
+    def mark_price(self, symbol: str) -> float:
+        return float(self._signed("GET", "/fapi/v2/positionRisk", {"symbol": symbol})[0]["markPrice"])
+
     def open_orders(self, symbol: str) -> List[Dict[str, Any]]:
         return self._signed("GET", "/fapi/v1/openOrders", {"symbol": symbol})
 

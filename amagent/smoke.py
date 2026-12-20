@@ -1,4 +1,4 @@
-"""Testnet smoke test for the futures broker: open -> stop -> move stop -> scale out -> close.
+"""Testnet / demo smoke test for the futures broker (Binance testnet or Bitget demo): open -> stop -> move stop -> scale out -> close.
 
 Uses a throwaway state file and the minimum order size. Refuses to run against mainnet.
 """
@@ -13,20 +13,24 @@ from .broker import FuturesBroker
 from .state import StateStore
 
 
-def run_smoke_test(state_path: Path, symbol: str = "BTCUSDT") -> List[str]:
+def run_smoke_test(state_path: Path, symbol: str = "BTCUSDT", exchange: str = "binance") -> List[str]:
     log: List[str] = []
     store = StateStore(state_path, 0.0)
-    broker = FuturesBroker(store, testnet=True)
-    assert broker.testnet, "smoke test only runs on testnet"
+    if exchange == "bitget":
+        from .bitget import BitgetBroker
+        broker = BitgetBroker(store, demo=True)
+    else:
+        broker = FuturesBroker(store, testnet=True)
+    assert broker.testnet, "smoke test only runs on testnet / demo"
 
     def step(msg: str) -> None:
         log.append(msg)
         print("  ✓", msg)
 
     if broker.exchange_positions().get(symbol):
-        raise RuntimeError(f"{symbol} already has an open testnet position; close it first")
+        raise RuntimeError(f"{symbol} already has an open test position; close it first")
     f = broker.filters(symbol)
-    price = float(broker._signed("GET", "/fapi/v2/positionRisk", {"symbol": symbol})[0]["markPrice"])
+    price = broker.mark_price(symbol)
     qty = max(f["min_qty"], (max(f["min_notional"], 5.0) * 1.1) / price)
     qty = math.ceil(qty / f["step"]) * f["step"]
     step(f"balance synced: {store.data['balance']:.2f} USDT; mark {price:.2f}; qty {qty:.6g}")

@@ -1,4 +1,5 @@
 {
+  "exchange": "binance",
   "universe": {
     "quote_asset": "USDT",
     "min_quote_volume_usd": 20000000,
@@ -28,7 +29,7 @@
     "pullback_max_pct": 20.0,
     "strong_score": 11,
     "candidate_score": 7,
-    "max_chase_24h_pct": 15.0,
+    "max_chase_24h_pct": 20.0,
     "profile": "v1"
   },
   "risk": {
@@ -56,14 +57,14 @@
   },
   "rescan": {
     "interval_minutes": 15,
-    "stage1_roe_pct": 5.0,
-    "stage2_roe_pct": 10.0,
-    "stage3_roe_pct": 20.0,
-    "stage1_sell_frac": 0.05,
-    "stage2_sell_frac": 0.1,
-    "stage3_sell_frac": 0.15,
+    "stage1_roe_pct": 10.0,
+    "stage2_roe_pct": 20.0,
+    "stage3_roe_pct": 40.0,
+    "stage1_sell_frac": 0.0,
+    "stage2_sell_frac": 0.0,
+    "stage3_sell_frac": 0.0,
     "stage2_lock_pct": 3.0,
-    "trail_pct": 5.0,
+    "trail_pct": 10.0,
     "emergency_from_roe_pct": 20.0,
     "emergency_to_roe_pct": 10.0,
     "emergency_sell_frac": 0.5,
@@ -82,6 +83,11 @@
   },
   "live": {
     "testnet": true
+  },
+  "bitget": {
+    "demo": true,
+    "taker_fee": 0.0006,
+    "_note": "demo=false also needs AMAGENT_ALLOW_MAINNET=1; keys via deploy/set-bitget.sh"
   },
   "attention": {
     "ttl_hours": 24,

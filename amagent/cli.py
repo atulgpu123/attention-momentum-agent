@@ -26,21 +26,40 @@ def _table(rows: List[dict], cols: List[str]) -> str:
     return "\n".join([line, "-" * len(line)] + body)
 
 
+def _exchange(args: argparse.Namespace, cfg: dict) -> str:
+    return (getattr(args, "exchange", None) or cfg.get("exchange", "binance")).lower()
+
+
 def build(args: argparse.Namespace) -> Agent:
     cfg = load_config(args.config)
-    if args.live:
-        tag = "testnet" if cfg["live"]["testnet"] else "LIVE"
+    ex = _exchange(args, cfg)
+    if ex == "bitget":
+        demo = cfg["bitget"]["demo"]
+        tag = ("bitget-demo" if demo else "bitget-LIVE") if args.live else "bitget-paper"
+        data = DATA_DIR / tag
     else:
-        tag = "paper"
-    data = DATA_DIR / ("live" if args.live and not cfg["live"]["testnet"] else
-                       "testnet" if args.live else "paper")
+        if args.live:
+            tag = "testnet" if cfg["live"]["testnet"] else "LIVE"
+        else:
+            tag = "paper"
+        data = DATA_DIR / ("live" if args.live and not cfg["live"]["testnet"] else
+                           "testnet" if args.live else "paper")
     store = StateStore(data / "state.json", cfg["paper"]["starting_balance"],
                        notifier=build_notifier(cfg["alerts"], tag))
-    if args.live:
-        broker = FuturesBroker(store, testnet=cfg["live"]["testnet"], taker_fee=cfg["paper"]["taker_fee"])
+    if ex == "bitget":
+        from .bitget import BitgetBroker, BitgetPublicClient
+        client = BitgetPublicClient(cfg["http"]["delay_seconds"], cfg["http"]["timeout_seconds"],
+                                    oi_path=DATA_DIR / "bitget_oi.json")
+        if args.live:
+            broker = BitgetBroker(store, demo=cfg["bitget"]["demo"], taker_fee=cfg["bitget"]["taker_fee"])
+        else:
+            broker = PaperBroker(store, cfg["bitget"]["taker_fee"], cfg["paper"]["slippage_bps"])
     else:
-        broker = PaperBroker(store, cfg["paper"]["taker_fee"], cfg["paper"]["slippage_bps"])
-    client = PublicClient(cfg["http"]["delay_seconds"], cfg["http"]["timeout_seconds"])
+        client = PublicClient(cfg["http"]["delay_seconds"], cfg["http"]["timeout_seconds"])
+        if args.live:
+            broker = FuturesBroker(store, testnet=cfg["live"]["testnet"], taker_fee=cfg["paper"]["taker_fee"])
+        else:
+            broker = PaperBroker(store, cfg["paper"]["taker_fee"], cfg["paper"]["slippage_bps"])
     attention = AttentionStore(DATA_DIR / "attention.json", cfg["attention"]["ttl_hours"])
     return Agent(cfg, client, broker, attention, data / "reports", use_llm=getattr(args, "llm", False))
 
@@ -115,8 +134,15 @@ def cmd_backtest(args: argparse.Namespace) -> None:
         cfg["backtest"]["universe_top_n"] = args.top
     end_ms = (int(_time.time() * 1000) // HOUR_MS) * HOUR_MS
     start_ms = end_ms - cfg["backtest"]["days"] * DAY_MS
-    client = PublicClient(cfg["backtest"]["delay_seconds"], cfg["http"]["timeout_seconds"])
-    history = History(client, DATA_DIR / "history")
+    if _exchange(args, cfg) == "bitget":
+        from .bitget import BitgetHistory, BitgetPublicClient
+        client = BitgetPublicClient(cfg["backtest"]["delay_seconds"], cfg["http"]["timeout_seconds"])
+        history = BitgetHistory(client, DATA_DIR / "history")
+        cfg["backtest"]["include_delisted"] = False  # Bitget lists no delisted contracts
+        cfg["paper"]["taker_fee"] = cfg["bitget"]["taker_fee"]
+    else:
+        client = PublicClient(cfg["backtest"]["delay_seconds"], cfg["http"]["timeout_seconds"])
+        history = History(client, DATA_DIR / "history")
     syms = [x.strip().upper() for x in args.symbols.split(",")] if args.symbols else None
     series = load_series(cfg, history, client, start_ms, end_ms, syms)
     bt = Backtester(cfg, series, start_ms, end_ms)
@@ -124,7 +150,7 @@ def cmd_backtest(args: argparse.Namespace) -> None:
     if "BTCUSDT" in series:
         report["benchmark_btc_buy_hold_pct"] = buy_and_hold(series["BTCUSDT"], start_ms, end_ms)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    out = DATA_DIR / "backtests" / stamp
+    out = DATA_DIR / "backtests" / (stamp + ("-bitget" if _exchange(args, cfg) == "bitget" else ""))
     bt.write(out, report)
     print(json.dumps(report, indent=2))
     print(f"\nwritten to {out}")
@@ -132,8 +158,9 @@ def cmd_backtest(args: argparse.Namespace) -> None:
 
 def cmd_smoke(args: argparse.Namespace) -> None:
     from .smoke import run_smoke_test
-    print("testnet smoke test:")
-    run_smoke_test(DATA_DIR / "smoke" / "state.json", args.symbol)
+    ex = _exchange(args, load_config(args.config))
+    print("Bitget demo smoke test:" if ex == "bitget" else "testnet smoke test:")
+    run_smoke_test(DATA_DIR / ("smoke-bitget" if ex == "bitget" else "smoke") / "state.json", args.symbol, ex)
     print("all steps passed")
 
 
@@ -157,6 +184,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     p.add_argument("--config", help="JSON file overriding config/default.json")
     p.add_argument("--live", action="store_true",
                    help="use the futures broker (testnet unless config live.testnet=false)")
+    p.add_argument("--exchange", choices=["binance", "bitget"],
+                   help="exchange to scan and trade on (default: config 'exchange')")
     p.add_argument("-v", "--verbose", action="store_true")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -183,7 +212,7 @@ def main(argv: Optional[List[str]] = None) -> None:
     b.add_argument("--symbols", help="comma-separated explicit universe")
     b.set_defaults(func=cmd_backtest)
 
-    sm = sub.add_parser("smoke-test", help="testnet order lifecycle check (needs testnet keys)")
+    sm = sub.add_parser("smoke-test", help="order lifecycle check on Binance testnet or Bitget demo (needs test keys)")
     sm.add_argument("--symbol", default="BTCUSDT")
     sm.set_defaults(func=cmd_smoke)
 

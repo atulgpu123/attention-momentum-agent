@@ -160,9 +160,12 @@ class RescanTests(unittest.TestCase):
         self.assertGreaterEqual(d.new_stop, 100.0)  # at least breakeven
 
     def test_scale_out_when_trend_turns(self):
-        d = assess(self.pos(), 101.5, [-1, -1, 1], CFG)  # ROE 7.5% -> stage 1
+        cfg = copy.deepcopy(CFG)  # staged scale-out settings (off in the defaults since 2026-12)
+        cfg["rescan"].update(stage1_roe_pct=5.0, stage1_sell_frac=0.3, stage2_roe_pct=15.0,
+                             stage2_sell_frac=0.3, stage3_roe_pct=30.0, stage3_sell_frac=0.4)
+        d = assess(self.pos(), 101.5, [-1, -1, 1], cfg)  # ROE 7.5% -> stage 1
         self.assertEqual(d.action, TAKE_PROFIT)
-        self.assertAlmostEqual(d.sell_fraction, CFG["rescan"]["stage1_sell_frac"])
+        self.assertAlmostEqual(d.sell_fraction, 0.3)
 
     def test_emergency_give_back(self):
         p = self.pos(peak_roe=30.0)

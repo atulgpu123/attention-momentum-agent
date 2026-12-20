@@ -127,7 +127,31 @@ Known gaps vs live: no attention signal (no historical data exists), hourly resc
 most-traded coins, so coins that collapsed and were delisted are missing (survivorship bias makes
 results look better than reality).
 
-### Results so far (180 days to 2026-12-20, 150 most-traded perps, $1,000 start)
+### One-year walk-forward (365 days to 2026-12-20, 200 most-traded perps + 73 delisted, $1,000 start)
+
+Each quarter is run on its own, so one lucky quarter cannot hide the others. Returns in %.
+"Without best 3" removes the three most profitable trades; the 90% range is a bootstrap over trades.
+
+| Setup | Q1 | Q2 | Q3 | Q4 | Year | Worst drawdown | Trades | Without best 3 | 90% range |
+|---|---|---|---|---|---|---|---|---|---|
+| Previous defaults | -11.0 | +4.1 | +15.0 | +62.6 | +72 | 26 | 184 | +1 | -22 … +173 |
+| BTC trend filter (20-day average) | -1.4 | -9.6 | +18.2 | +11.9 | +17 | 20 | 82 | -13 | -21 … +58 |
+| Skip coins up >10% in 24h | +16.8 | +13.7 | -8.6 | -2.1 | +19 | 14 | 84 | -13 | -23 … +67 |
+| Let winners run (no partial sells, 10% trailing stop) | +8.1 | -1.7 | +19.9 | +33.8 | +76 | 24 | 168 | -3 | -22 … +187 |
+| Skip coins up >20% in 24h | +1.7 | -2.4 | +52.4 | +27.4 | +91 | 34 | 317 | +6 | -37 … +227 |
+| **New defaults: let winners run + skip >20%** | **-1.1** | **+5.1** | **+53.2** | **+26.9** | **+109** | 30 | 283 | -7 | -46 … +283 |
+| Same at 1% risk per trade | -1.6 | +2.4 | +24.8 | +16.2 | +48 | 17 | 283 | +4 | -15 … +119 |
+
+Also tested, no effect or worse: time stops (24h/72h), 3 or 8 max positions, BTC 50-day filter,
+wider or tighter volatility stops.
+
+**Verdict: good enough for paper and demo trading, not for real money.** The new defaults have the
+best middle quarter and the mildest worst quarter, but every version still depends on a few large
+winners (removing the best three trades leaves roughly zero), and the 90% range includes a 46% loss.
+Run it on paper or demo money for at least 4–8 weeks and compare live results with these numbers
+before risking anything; if you do go live, start at 1% risk per trade (`risk.risk_per_trade_pct`).
+
+### Earlier results (180 days to 2026-12-20, 150 most-traded perps, $1,000 start)
 
 | Setup | Return | Worst drawdown | Trades | Without best 3 trades |
 |---|---|---|---|---|
@@ -193,6 +217,39 @@ python3 -m amagent --live run
 Mainnet requires **both** `"live": {"testnet": false}` in a config override **and**
 `AMAGENT_ALLOW_MAINNET=1`. Use a dedicated sub-account with only the capital you can lose,
 futures-only API permissions and no withdrawal rights.
+
+## Bitget (USDT-M futures)
+
+The same strategy runs on Bitget with `--exchange bitget` (or `"exchange": "bitget"` in a config
+override). Scanner, scoring, risk and rescan are shared; only market data and the broker differ
+(`amagent/bitget.py`).
+
+```bash
+python3 -m amagent --exchange bitget scan --why 3          # public data, no keys
+python3 -m amagent --exchange bitget run                   # paper, state in data/bitget-paper/
+python3 -m amagent --exchange bitget backtest --days 365   # Bitget's own prices and funding
+```
+
+Demo trading (Bitget's simulated money):
+
+1. In Bitget, switch to **Demo Trading** and create an API key there: futures trade permission
+   only, no withdrawals, IP whitelist on.
+2. `./deploy/set-bitget.sh` asks for the key, secret and passphrase with hidden input, saves
+   them to `~/.amagent/bitget.env` (mode 600) and makes a read-only balance check.
+3. `python3 -m amagent --exchange bitget --live smoke-test` runs open, stop, move stop,
+   scale out and close with the minimum size, then checks nothing is left behind.
+4. `python3 -m amagent --exchange bitget --live run` trades demo money (`data/bitget-demo/`).
+
+Differences from Binance:
+- Bitget has no public open-interest history. The agent stores a snapshot of every
+  contract's open interest on each scan (`data/bitget_oi.json`), so the OI signal starts
+  after about 48 hours of running. Bitget backtests run without OI.
+- Bitget does not list delisted contracts, so Bitget backtests include only coins alive
+  today (survivorship bias: results look better than reality).
+- About half of Bitget's perps are stocks, ETFs and commodities (`isRwa`); they are excluded.
+- Taker fee 0.06% (`bitget.taker_fee`). Orders use one-way mode and cross margin; each
+  position gets an exchange-side stop loss (`pos_loss`, mark price) right after entry.
+- Real money needs `"bitget": {"demo": false}` **and** `AMAGENT_ALLOW_MAINNET=1`.
 
 ## Configuration
 
