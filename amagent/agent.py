@@ -187,17 +187,23 @@ class Agent:
         loop = self.cfg["loop"]
         scan_every = loop["scan_interval_minutes"] * 60
         rescan_every = self.cfg["rescan"]["interval_minutes"] * 60
-        # -inf, not 0.0: time.monotonic() can be smaller than an interval (it excludes sleep
-        # on macOS), which would silently delay the first scan
+        # Wall-clock time, not time.monotonic(): on macOS monotonic time stops while the Mac
+        # sleeps, so after a wake the next rescan would wait out a full interval. With wall
+        # time, a wake after a long sleep triggers an immediate rescan and scan.
         last_scan = last_rescan = float("-inf")
         log.info("agent running (%s broker, scan every %dm, rescan every %dm)", self.broker.name,
                  loop["scan_interval_minutes"], self.cfg["rescan"]["interval_minutes"])
         stop_at = self.cfg["loop"].get("stop_at")
+        last_tick = 0.0
         while True:
             if stop_at and datetime.now(timezone.utc) >= datetime.fromisoformat(stop_at):
                 self.finish(f"scheduled end of run ({stop_at})")
                 return
-            now = time.monotonic()
+            now = time.time()
+            if now - last_tick > 3 * loop["tick_seconds"] + 60 and last_tick > 0:
+                log.info("resumed after %.0f min without running (sleep?): checking positions now",
+                         (now - last_tick) / 60)
+            last_tick = now
             try:
                 if now - last_rescan >= rescan_every:
                     for row in self.rescan():

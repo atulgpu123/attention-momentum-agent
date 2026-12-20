@@ -94,3 +94,25 @@ class AgentLoopTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WakeTests(unittest.TestCase):
+    def test_rescan_runs_right_after_a_long_gap(self):
+        from unittest import mock
+        agent, broker = AgentLoopTests().make()
+        calls = {"rescan": 0}
+        clock = {"t": 1_000_000.0}
+        agent.rescan = lambda: calls.__setitem__("rescan", calls["rescan"] + 1) or []
+        agent.scan = lambda: []
+        agent.settle_funding = lambda: None
+        steps = iter([0, 60, 3 * 3600])   # second tick 1 min later, third after a 3h sleep
+        def fake_sleep(sec):
+            try:
+                clock["t"] += next(steps)
+            except StopIteration:
+                raise KeyboardInterrupt
+        with mock.patch("amagent.agent.time.time", lambda: clock["t"]), \
+                mock.patch("amagent.agent.time.sleep", fake_sleep):
+            with self.assertRaises(KeyboardInterrupt):
+                agent.run_forever()
+        self.assertEqual(calls["rescan"], 2)   # at start, and immediately after the 3h gap
