@@ -218,38 +218,35 @@ Mainnet requires **both** `"live": {"testnet": false}` in a config override **an
 `AMAGENT_ALLOW_MAINNET=1`. Use a dedicated sub-account with only the capital you can lose,
 futures-only API permissions and no withdrawal rights.
 
-## Bitget (USDT-M futures)
+## Bybit (USDT perpetuals)
 
-The same strategy runs on Bitget with `--exchange bitget` (or `"exchange": "bitget"` in a config
+The same strategy runs on Bybit with `--exchange bybit` (or `"exchange": "bybit"` in a config
 override). Scanner, scoring, risk and rescan are shared; only market data and the broker differ
-(`amagent/bitget.py`).
+(`amagent/bybit.py`, Bybit API v5).
 
 ```bash
-python3 -m amagent --exchange bitget scan --why 3          # public data, no keys
-python3 -m amagent --exchange bitget run                   # paper, state in data/bitget-paper/
-python3 -m amagent --exchange bitget backtest --days 365   # Bitget's own prices and funding
+python3 -m amagent --exchange bybit scan --why 3          # public data, no keys
+python3 -m amagent --exchange bybit run                   # paper, state in data/bybit-paper/
+python3 -m amagent --exchange bybit backtest --days 365   # Bybit's own prices, funding and OI
 ```
 
-Demo trading (Bitget's simulated money):
+Demo trading (Bybit's simulated money, host `api-demo.bybit.com`):
 
-1. In Bitget, switch to **Demo Trading** and create an API key there: futures trade permission
-   only, no withdrawals, IP whitelist on.
-2. `./deploy/set-bitget.sh` asks for the key, secret and passphrase with hidden input, saves
-   them to `~/.amagent/bitget.env` (mode 600) and makes a read-only balance check.
-3. `python3 -m amagent --exchange bitget --live smoke-test` runs open, stop, move stop,
+1. In Bybit, switch to **Demo Trading** and create an API key there: Contracts orders and
+   positions only, no withdrawals, IP whitelist on.
+2. `./deploy/set-bybit.sh` asks for the key and secret with hidden input, saves them to
+   `~/.amagent/bybit.env` (mode 600) and makes read-only checks.
+3. `python3 -m amagent --exchange bybit --live smoke-test` runs open, stop, move stop,
    scale out and close with the minimum size, then checks nothing is left behind.
-4. `python3 -m amagent --exchange bitget --live run` trades demo money (`data/bitget-demo/`).
+4. `python3 -m amagent --exchange bybit --live run` trades demo money (`data/bybit-demo/`).
 
-Differences from Binance:
-- Bitget has no public open-interest history. The agent stores a snapshot of every
-  contract's open interest on each scan (`data/bitget_oi.json`), so the OI signal starts
-  after about 48 hours of running. Bitget backtests run without OI.
-- Bitget does not list delisted contracts, so Bitget backtests include only coins alive
-  today (survivorship bias: results look better than reality).
-- About half of Bitget's perps are stocks, ETFs and commodities (`isRwa`); they are excluded.
-- Taker fee 0.06% (`bitget.taker_fee`). Orders use one-way mode and cross margin; each
-  position gets an exchange-side stop loss (`pos_loss`, mark price) right after entry.
-- Real money needs `"bitget": {"demo": false}` **and** `AMAGENT_ALLOW_MAINNET=1`.
+Notes:
+- Bybit publishes a year of hourly open-interest history and lists closed (delisted) perps,
+  so Bybit backtests include OI and dead coins.
+- Stock, ETF, commodity and forex perps are excluded.
+- Taker fee 0.055% (`bybit.taker_fee`). Orders use one-way mode; the stop loss is attached to
+  the entry order itself (position-level, mark price), so a position never exists without one.
+- Real money needs `"bybit": {"demo": false}` **and** `AMAGENT_ALLOW_MAINNET=1`.
 
 ## Configuration
 

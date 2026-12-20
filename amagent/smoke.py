@@ -1,4 +1,4 @@
-"""Testnet / demo smoke test for the futures broker (Binance testnet or Bitget demo): open -> stop -> move stop -> scale out -> close.
+"""Testnet / demo smoke test for the futures broker (Binance testnet or Bybit demo): open -> stop -> move stop -> scale out -> close.
 
 Uses a throwaway state file and the minimum order size. Refuses to run against mainnet.
 """
@@ -16,9 +16,9 @@ from .state import StateStore
 def run_smoke_test(state_path: Path, symbol: str = "BTCUSDT", exchange: str = "binance") -> List[str]:
     log: List[str] = []
     store = StateStore(state_path, 0.0)
-    if exchange == "bitget":
-        from .bitget import BitgetBroker
-        broker = BitgetBroker(store, demo=True)
+    if exchange == "bybit":
+        from .bybit import BybitBroker
+        broker = BybitBroker(store, demo=True)
     else:
         broker = FuturesBroker(store, testnet=True)
     assert broker.testnet, "smoke test only runs on testnet / demo"

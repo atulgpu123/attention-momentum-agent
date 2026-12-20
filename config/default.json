@@ -84,10 +84,10 @@
   "live": {
     "testnet": true
   },
-  "bitget": {
+  "bybit": {
     "demo": true,
-    "taker_fee": 0.0006,
-    "_note": "demo=false also needs AMAGENT_ALLOW_MAINNET=1; keys via deploy/set-bitget.sh"
+    "taker_fee": 0.00055,
+    "_note": "demo=false also needs AMAGENT_ALLOW_MAINNET=1; keys via deploy/set-bybit.sh"
   },
   "attention": {
     "ttl_hours": 24,
