@@ -25,9 +25,25 @@ def _format(event: str, fields: Dict[str, Any], tag: str) -> str:
     return f"[{tag}] {event.upper()} {sym} {rest}".strip()
 
 
+def _saved_settings() -> Dict[str, str]:
+    """~/.amagent/telegram.env, written by deploy/set-telegram.sh (KEY=VALUE lines)."""
+    path = os.path.expanduser("~/.amagent/telegram.env")
+    out: Dict[str, str] = {}
+    try:
+        with open(path) as fh:
+            for line in fh:
+                if "=" in line:
+                    k, v = line.strip().split("=", 1)
+                    out[k] = v
+    except OSError:
+        pass
+    return out
+
+
 def telegram_notifier(events: Iterable[str], tag: str) -> Optional[Callable[[str, Dict[str, Any]], None]]:
-    token = os.environ.get("TELEGRAM_BOT_TOKEN")
-    chat = os.environ.get("TELEGRAM_CHAT_ID")
+    saved = _saved_settings()
+    token = os.environ.get("TELEGRAM_BOT_TOKEN") or saved.get("TELEGRAM_BOT_TOKEN")
+    chat = os.environ.get("TELEGRAM_CHAT_ID") or saved.get("TELEGRAM_CHAT_ID")
     if not token or not chat:
         return None
     wanted = set(events)

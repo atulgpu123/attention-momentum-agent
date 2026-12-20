@@ -269,3 +269,15 @@ class ImprovementOptionTests(unittest.TestCase):
         self.assertEqual(assess(pos, 100.5, [0, 0, 0], cfg, opened + timedelta(hours=30)).action, CLOSE)
         pos["peak_roe"] = 2.0
         self.assertNotEqual(assess(pos, 100.5, [0, 0, 0], cfg, opened + timedelta(hours=10)).action, CLOSE)
+
+
+class AutoAttentionTests(unittest.TestCase):
+    def test_set_source_replaces_only_that_feed(self):
+        with tempfile.TemporaryDirectory() as d:
+            st = AttentionStore(Path(d) / "a.json")
+            st.add("ENJ", "manual", "bull")
+            st.set_source("coingecko_trending", ["VVV", "SOL"])
+            st.set_source("coingecko_trending", ["SOL", "PONS"])
+            sig = st.signals()
+            self.assertEqual(set(sig), {"ENJUSDT", "SOLUSDT", "PONSUSDT"})
+            self.assertEqual(sig["ENJUSDT"].sources, ["manual"])

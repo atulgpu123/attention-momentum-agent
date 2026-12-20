@@ -72,6 +72,14 @@ class AttentionStore:
         self._save(entries)
         return entry
 
+    def set_source(self, source: str, symbols: List[str], note: str = "",
+                   quote: str = "USDT") -> List[AttentionEntry]:
+        """Replace every active entry from `source` with a fresh list (for automatic feeds)."""
+        source = source.lower()
+        fresh = [AttentionEntry(normalize_symbol(sym, quote), source, "neutral", note) for sym in symbols]
+        self._save([e for e in self.active() if e.source != source] + fresh)
+        return fresh
+
     def clear(self) -> None:
         self._save([])
 

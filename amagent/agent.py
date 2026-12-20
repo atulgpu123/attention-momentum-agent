@@ -35,7 +35,19 @@ class Agent:
         self.use_llm = use_llm or cfg["llm"]["enabled"]
 
     # --- scanning ---
+    def refresh_attention(self) -> None:
+        """Pull automatic attention feeds; a failing feed never blocks the scan."""
+        if "coingecko_trending" in self.cfg["attention"].get("auto_sources", []):
+            from .trending import coingecko_trending
+            try:
+                syms = coingecko_trending(self.cfg["http"]["timeout_seconds"])
+                self.attention.set_source("coingecko_trending", syms, note="CoinGecko trending searches")
+                log.info("attention: %d trending coins from CoinGecko", len(syms))
+            except Exception as exc:
+                log.warning("CoinGecko trending unavailable: %s", exc)
+
     def scan(self) -> List[Scored]:
+        self.refresh_attention()
         results = self.scanner.scan(self.attention.signals())
         self._write_report(results)
         return results

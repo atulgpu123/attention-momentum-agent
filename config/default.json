@@ -84,7 +84,10 @@
     "testnet": true
   },
   "attention": {
-    "ttl_hours": 24
+    "ttl_hours": 24,
+    "auto_sources": [
+      "coingecko_trending"
+    ]
   },
   "llm": {
     "enabled": false,
