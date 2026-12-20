@@ -53,7 +53,7 @@
     "max_capital_usd": null,
     "atr_stop_mult": 0.5,
     "max_stop_pct": 15.0,
-    "risk_per_trade_pct": 2.0
+    "risk_per_trade_pct": 1.0
   },
   "rescan": {
     "interval_minutes": 15,

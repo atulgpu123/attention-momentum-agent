@@ -151,6 +151,20 @@ winners (removing the best three trades leaves roughly zero), and the 90% range 
 Run it on paper or demo money for at least 4–8 weeks and compare live results with these numbers
 before risking anything; if you do go live, start at 1% risk per trade (`risk.risk_per_trade_pct`).
 
+### Bybit check (same year, Bybit prices, funding and open interest, 0.055% taker fee)
+
+| Setup | Q1 | Q2 | Q3 | Q4 | Year | Worst drawdown | Without best 3 | 90% range |
+|---|---|---|---|---|---|---|---|---|
+| Let winners run + skip >20%, 2% risk | +90.8 | +31.6 | +23.7 | -23.2 | +126 | 44 | +14 | -130 … +384 |
+| Lana's staged take-profit | +49.9 | -1.1 | +23.3 | -21.5 | +40 | 48 | -32 | -101 … +191 |
+| Hold through drawdowns (15% trail) | +66.2 | +113.8 | +6.9 | -33.9 | +139 | 52 | -174 | -259 … +618 |
+| **Same at 1% risk (current default)** | **+51.7** | **+13.9** | **+10.8** | **-17.1** | **+55** | **27** | **+5** | **-43 … +158** |
+
+**Default since 2026-12-20: 1% risk per trade.** On both exchanges it is the only setup that
+stays profitable without its three best trades and has the smallest bad-case range (Binance:
++48%/yr, worst drawdown 17%; Bybit: +55%/yr, 27%). The last quarter lost money on Bybit for
+every setup, so keep paper/demo trading before real money.
+
 ### Earlier results (180 days to 2026-12-20, 150 most-traded perps, $1,000 start)
 
 | Setup | Return | Worst drawdown | Trades | Without best 3 trades |
