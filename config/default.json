@@ -213,6 +213,19 @@
     "universe_top_n": 200,
     "min_gain_pct": 1.0,
     "max_dd_increase_pct": 1.0,
-    "days_real_trades": 30
+    "days_real_trades": 30,
+    "max_confirm": 2,
+    "confirm": [
+      {
+        "exchange": "binance",
+        "days": 1095,
+        "quarters": 12
+      },
+      {
+        "exchange": "bybit",
+        "days": 365,
+        "quarters": 4
+      }
+    ]
   }
 }

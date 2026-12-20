@@ -172,8 +172,11 @@ The gain is mostly in the bad times (worst quarter, drawdown); the good quarters
 one-step changes to the trail, when it starts, the breakeven point, the stop width and the
 no-chase filter on the latest year, and adopts at most one change, only if it raises the
 median quarter by 1 point or more without worsening the worst quarter, the drawdown, the
-profit without the best three trades or the total. It never touches risk per trade, leverage
-or position count. Adopted settings live in `data/learned.json` (`tune --show`,
+profit without the best three trades or the total. The best one or two then have to be confirmed, no
+worse on every check, on 3 years of Binance data and on a year of Bybit data: the first live
+run adopted a looser no-chase filter that looked great over the latest year but had worse
+bad quarters over 3 years and on Bybit, so it was reverted and this step added. It never
+touches risk per trade, leverage or position count. Adopted settings live in `data/learned.json` (`tune --show`,
 `tune --revert`), every run is logged in `data/learned_history.jsonl` and sent to Telegram,
 along with how much of their best profit the backtest's and the paper agent's trades kept.
 The Lana forward test ignores learned settings.

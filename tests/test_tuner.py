@@ -90,7 +90,7 @@ class GivebackTests(unittest.TestCase):
 
 
 class TuneRunTests(unittest.TestCase):
-    def run_tune(self, force_pass=None):
+    def run_tune(self, force_pass=None, fail_confirm=False):
         n = 24 * 60
         series = {
             "UPUSDT": make_series("UPUSDT", [100 * (1.003 ** i) * (1 + 0.02 * ((i // 30) % 2)) for i in range(n)]),
@@ -98,7 +98,8 @@ class TuneRunTests(unittest.TestCase):
             "FLUSDT": make_series("FLUSDT", [100 + (i % 7) * 0.3 for i in range(n)]),
         }
         cfg = cfg_loose()
-        cfg["tuning"].update(days=40, quarters=4)
+        cfg["tuning"].update(days=40, quarters=4, confirm=[
+            {"exchange": "binance", "days": 50, "quarters": 5}, {"exchange": "bybit", "days": 40, "quarters": 4}])
         end = T0 + n * HOUR_MS
         with tempfile.TemporaryDirectory() as d:
             d = Path(d)
@@ -109,7 +110,11 @@ class TuneRunTests(unittest.TestCase):
                     mock.patch.object(tuner.time, "time", lambda: end / 1000):
                 if force_pass:
                     real = tuner.passes
-                    patched = lambda c, cur, t: [] if c["name"] == force_pass else real(c, cur, t) or ["x"]
+                    def patched(c, cur, t):
+                        if c["name"] != force_pass:
+                            return real(c, cur, t) or ["x"]
+                        confirming = t["min_gain_pct"] == 0.0
+                        return ["worse on the longer test"] if (confirming and fail_confirm) else []
                     with mock.patch.object(tuner, "passes", patched):
                         rep = tuner.tune(cfg, workers=1)
                 else:
@@ -135,6 +140,18 @@ class TuneRunTests(unittest.TestCase):
         self.assertEqual(rep["adopted"], "rescan.trail_pct 7.5 -> 10")
         self.assertEqual(learned, {"rescan": {"trail_pct": 10.0}})
         self.assertIn("ADOPTED", tuner.summary(rep))
+
+
+    def test_confirmation_can_veto(self):
+        rep, learned, hist = self.run_tune(force_pass="rescan.trail_pct 7.5 -> 10", fail_confirm=True)
+        self.assertIsNone(rep["adopted"])
+        self.assertIsNone(learned)
+        self.assertTrue(rep["confirmations"])
+        self.assertIn("rejected", tuner.summary(rep))
+
+    def test_confirmation_runs_on_both_windows(self):
+        rep, learned, _ = self.run_tune(force_pass="rescan.trail_pct 7.5 -> 10")
+        self.assertEqual([c["window"]["exchange"] for c in rep["confirmations"]], ["binance", "bybit"])
 
 
 if __name__ == "__main__":

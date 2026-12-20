@@ -168,43 +168,91 @@ def real_trades(cfg: Dict[str, Any], since_days: int) -> List[Dict[str, Any]]:
     return out
 
 
-def tune(cfg: Dict[str, Any], dry_run: bool = False, workers: Optional[int] = None) -> Dict[str, Any]:
+def _windows(end: int, days: int, quarters: int) -> Tuple[List[Tuple[int, int]], Tuple[int, int]]:
+    start = end - days * DAY_MS
+    span = (end - start) // quarters
+    return ([(start + k * span, start + (k + 1) * span if k < quarters - 1 else end)
+             for k in range(quarters)], (start, end))
+
+
+def _load(cfg: Dict[str, Any], exchange: str, days: int, end: int, cache: Path) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Series for the window ending at `end`, and the config to backtest them with."""
+    bcfg = copy.deepcopy(cfg)
+    bcfg["backtest"]["universe_top_n"] = cfg["tuning"]["universe_top_n"]
+    if exchange == "bybit":
+        from .bybit import BybitHistory, BybitPublicClient
+        client = BybitPublicClient(max(0.1, cfg["backtest"]["delay_seconds"]), cfg["http"]["timeout_seconds"])
+        history: Any = BybitHistory(client, cache / "bybit")
+        bcfg["paper"]["taker_fee"] = cfg["bybit"]["taker_fee"]
+    else:
+        client = PublicClient(cfg["backtest"]["delay_seconds"], cfg["http"]["timeout_seconds"])
+        history = History(client, cache / "binance")
+    return load_series(bcfg, history, client, end - days * DAY_MS, end), bcfg
+
+
+def _evaluate_all(series: Dict[str, Any], base: Dict[str, Any], periods: List[Tuple[int, int]],
+                  whole: Tuple[int, int], cands: Dict[str, Dict[str, Any]], workers: int) -> List[Dict[str, Any]]:
     global _SERIES, _BASE, _PERIODS, _WHOLE
+    _SERIES, _BASE, _PERIODS, _WHOLE = series, base, periods, whole
+    with mp.get_context("fork").Pool(workers) as pool:
+        return pool.map(_evaluate, list(cands.items()))
+
+
+def tune(cfg: Dict[str, Any], dry_run: bool = False, workers: Optional[int] = None) -> Dict[str, Any]:
+    """Screen one-step changes on the latest year; confirm the best on longer / other data."""
     t = cfg["tuning"]
     end = (int(time.time() * 1000) // HOUR_MS) * HOUR_MS
-    start = end - t["days"] * DAY_MS
-    n = t["quarters"]
-    span = (end - start) // n
-    _PERIODS = [(start + k * span, start + (k + 1) * span if k < n - 1 else end) for k in range(n)]
-    _WHOLE = (start, end)
-
+    workers = workers or max(1, min(6, (os.cpu_count() or 2) - 2))
     # fresh cache per run: the window moves weekly, so old files would only pile up
     cache = DATA_DIR / "history-tune"
-    stamp = cache / f"window_{end}"
-    if not stamp.exists():
+    if not (cache / f"window_{end}").exists():
         shutil.rmtree(cache, ignore_errors=True)
-        stamp.mkdir(parents=True)
-    client = PublicClient(cfg["backtest"]["delay_seconds"], cfg["http"]["timeout_seconds"])
-    bcfg = copy.deepcopy(cfg)
-    bcfg["backtest"]["universe_top_n"] = t["universe_top_n"]
-    _SERIES = load_series(bcfg, History(client, cache), client, start, end)
-    _BASE = cfg
+        (cache / f"window_{end}").mkdir(parents=True)
 
+    # 1. screening on the latest year
+    series, bcfg = _load(cfg, "binance", t["days"], end, cache)
+    periods, whole = _windows(end, t["days"], t["quarters"])
     cands = candidates(cfg)
-    log.info("tuning: %d candidates on %d symbols, %d quarters", len(cands), len(_SERIES), n)
-    workers = workers or max(1, min(6, (os.cpu_count() or 2) - 2))
-    ctx = mp.get_context("fork")
-    with ctx.Pool(workers) as pool:
-        results = pool.map(_evaluate, list(cands.items()))
+    log.info("tuning: %d candidates on %d symbols, %d quarters", len(cands), len(series), t["quarters"])
+    results = _evaluate_all(series, bcfg, periods, whole, cands, workers)
+    symbols = len(series)
+    del series
     cur = next(r for r in results if r["name"] == "current")
     for r in results:
         r["fails"] = [] if r is cur else passes(r, cur, t)
-    winners = sorted((r for r in results if r is not cur and not r["fails"]),
-                     key=lambda r: (r["median_q"], r["worst_q"]), reverse=True)
+    screened = sorted((r for r in results if r is not cur and not r["fails"]),
+                      key=lambda r: (r["median_q"], r["worst_q"]), reverse=True)[:t["max_confirm"]]
+
+    # 2. confirmation: a winner must also be no worse on every check on each confirm window
+    #    (a change that only shines in the latest year is usually noise)
+    confirmations: List[Dict[str, Any]] = []
+    winners: List[Dict[str, Any]] = []
+    if screened:
+        survivors = {r["name"]: r for r in screened}
+        loose = dict(t, min_gain_pct=0.0)
+        for w in t["confirm"]:
+            if not survivors:
+                break
+            log.info("confirming %d candidate(s) on %s %dd", len(survivors), w["exchange"], w["days"])
+            series, ccfg = _load(cfg, w["exchange"], w["days"], end, cache)
+            p2, w2 = _windows(end, w["days"], w["quarters"])
+            sub = {"current": {}} | {n: r["over"] for n, r in survivors.items()}
+            res = _evaluate_all(series, ccfg, p2, w2, sub, workers)
+            del series
+            ccur = next(r for r in res if r["name"] == "current")
+            for r in res:
+                if r is ccur:
+                    continue
+                r["fails"] = passes(r, ccur, loose)
+                confirmations.append({"window": w, "current": ccur, "candidate": r})
+                if r["fails"]:
+                    survivors.pop(r["name"], None)
+        winners = [r for r in screened if r["name"] in survivors]
+
     real = real_trades(cfg, t["days_real_trades"])
     report = {"time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-              "window_days": t["days"], "symbols": len(_SERIES), "current": cur,
-              "results": results, "adopted": None,
+              "window_days": t["days"], "symbols": symbols, "current": cur,
+              "results": results, "confirmations": confirmations, "adopted": None,
               "real_trades": {"count": len(real), "giveback": giveback(real),
                               "realized_usd": round(sum(x["realized"] for x in real), 2)}}
     if winners and not dry_run:
@@ -235,6 +283,10 @@ def summary(report: Dict[str, Any]) -> str:
                      f"total {w['total']:+.0f}%, drawdown {w['max_dd']:.0f}%")
     else:
         lines.append("No change: nothing beat the current settings on every check.")
+    for c in report.get("confirmations", []):
+        w, r = c["window"], c["candidate"]
+        lines.append(f"  confirm {r['name']} on {w['exchange']} {w['days']}d: "
+                     + ("passed" if not r["fails"] else "rejected (" + r["fails"][0] + ")"))
     g = cur["giveback"]
     if g.get("trades"):
         lines.append(f"Backtest winners kept {g['median_share_kept']:.0%} of their best profit "
