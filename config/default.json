@@ -27,15 +27,17 @@
     "pullback_min_pct": 5.0,
     "pullback_max_pct": 20.0,
     "strong_score": 11,
-    "candidate_score": 7
+    "candidate_score": 7,
+    "max_chase_24h_pct": 15.0,
+    "profile": "v1"
   },
   "risk": {
-    "stop_mode": "percent",
+    "stop_mode": "atr",
     "stop_pct": 4.0,
     "fixed_loss_usd": 20.0,
-    "max_leverage": 5,
-    "candidate_leverage": 3,
-    "first_trade_leverage": 3,
+    "max_leverage": 2,
+    "candidate_leverage": 2,
+    "first_trade_leverage": 2,
     "max_position_pct": 20.0,
     "max_concurrent": 5,
     "min_notional_usd": 10.0,
@@ -44,7 +46,13 @@
     "max_weekly_drawdown_pct": 20.0,
     "new_listing_days": 7,
     "new_listing_stop_mult": 1.75,
-    "trade_verdicts": ["STRONG_CANDIDATE"]
+    "trade_verdicts": [
+      "STRONG_CANDIDATE"
+    ],
+    "max_capital_usd": null,
+    "atr_stop_mult": 0.5,
+    "max_stop_pct": 15.0,
+    "risk_per_trade_pct": 2.0
   },
   "rescan": {
     "interval_minutes": 15,
@@ -52,7 +60,7 @@
     "stage2_roe_pct": 10.0,
     "stage3_roe_pct": 20.0,
     "stage1_sell_frac": 0.05,
-    "stage2_sell_frac": 0.10,
+    "stage2_sell_frac": 0.1,
     "stage3_sell_frac": 0.15,
     "stage2_lock_pct": 3.0,
     "trail_pct": 5.0,
@@ -67,7 +75,8 @@
   },
   "paper": {
     "starting_balance": 1000.0,
-    "taker_fee": 0.0005
+    "taker_fee": 0.0005,
+    "slippage_bps": 5.0
   },
   "live": {
     "testnet": true
@@ -84,5 +93,99 @@
   "http": {
     "delay_seconds": 0.15,
     "timeout_seconds": 15
+  },
+  "backtest": {
+    "days": 180,
+    "universe_top_n": 150,
+    "scan_every_hours": 1,
+    "oi_days": 30,
+    "delay_seconds": 0.35
+  },
+  "alerts": {
+    "events": [
+      "open",
+      "closed",
+      "paused",
+      "kill",
+      "resume",
+      "alert",
+      "error",
+      "reconcile"
+    ]
+  },
+  "scoring_v2": {
+    "strong_min": 10,
+    "candidate_min": 6,
+    "max_chase_24h_pct": null,
+    "momentum_7d": {
+      "explosive_pct": 20,
+      "explosive_score": 3,
+      "solid_pct": 5,
+      "solid_score": 2,
+      "mild_pct": 0,
+      "mild_score": 1,
+      "negative_score": -2
+    },
+    "volume": {
+      "gate_usd": 3000000.0,
+      "heavy_usd": 50000000.0,
+      "heavy_score": 2,
+      "moderate_usd": 10000000.0,
+      "moderate_score": 1,
+      "thin_usd": 5000000.0,
+      "thin_score": -1
+    },
+    "futures": {
+      "oi_heavy_usd": 50000000.0,
+      "oi_heavy_score": 1,
+      "squeeze_threshold": -0.0001,
+      "squeeze_score": 2,
+      "mild_squeeze_threshold": -1e-05,
+      "mild_squeeze_score": 1,
+      "crowded_threshold": 0.0005,
+      "crowded_score": -1
+    },
+    "continuation": {
+      "macro_both_up_score": 1,
+      "entry_threshold_pct": 0.2,
+      "entry_all_score": 2,
+      "entry_some_score": 1,
+      "entry_none_score": -1
+    },
+    "movers": {
+      "mover_1h_pct": 3.0,
+      "mover_4h_pct": 5.0,
+      "mover_score": 3,
+      "gainers_score": 2,
+      "not_moving_score": -1,
+      "oi_48h_pct": 10,
+      "oi_48h_score": 2
+    },
+    "velocity": {
+      "micro_surging": 2.0,
+      "micro_surging_score": 2,
+      "micro_elevated": 1.2,
+      "micro_elevated_score": 1,
+      "micro_dead": 0.3,
+      "micro_dead_score": -2,
+      "micro_accel": 1.5,
+      "micro_accel_score": 1,
+      "micro_range": 2.0,
+      "micro_range_score": 1,
+      "macro_surging": 3.0,
+      "macro_surging_score": 1,
+      "macro_accel": 2.0,
+      "macro_accel_score": 1
+    },
+    "short_conditions": {
+      "funding_above": 0.0003,
+      "require_bearish_attention": true
+    },
+    "stops": {
+      "default_stop_pct": 5.0,
+      "new_coin_stop_pct": 8.0,
+      "volatile_stop_pct": 12.0,
+      "volatile_threshold_7d_pct": 50
+    }
   }
 }

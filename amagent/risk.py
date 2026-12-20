@@ -16,28 +16,48 @@ class Sizing:
     leverage: int
 
 
+def sizing_balance(balance: float, risk: Dict[str, Any]) -> float:
+    """Balance used for sizing: never more than `max_capital_usd` if that is set."""
+    cap = risk.get("max_capital_usd")
+    return min(balance, float(cap)) if cap else balance
+
+
 def stop_price(entry: float, direction: str, stop_pct: float) -> float:
     return entry * (1 - stop_pct / 100) if direction == "LONG" else entry * (1 + stop_pct / 100)
 
 
 def size_position(balance: float, entry: float, direction: str, leverage: int, risk: Dict[str, Any],
-                  new_listing: bool = False) -> Optional[Sizing]:
+                  new_listing: bool = False, atr_pct: Optional[float] = None,
+                  stop_pct_override: Optional[float] = None) -> Optional[Sizing]:
     """Size a trade.
 
     percent mode: margin = max_position_pct of balance, stop at stop_pct from entry.
     fixed mode:   quantity chosen so hitting the stop loses fixed_loss_usd; margin capped
                   at max_position_pct (risk shrinks if the cap binds).
+    atr mode:     stop distance = atr_stop_mult x daily ATR%, clamped to
+                  [stop_pct, max_stop_pct]; quantity chosen so hitting the stop loses
+                  risk_per_trade_pct of balance; margin capped at max_position_pct.
     New listings get a wider stop (stop_pct x new_listing_stop_mult).
     """
     if entry <= 0 or leverage <= 0 or balance <= 0:
         return None
-    pct_dist = risk["stop_pct"] * (risk["new_listing_stop_mult"] if new_listing else 1.0)
+    pct_dist = risk["stop_pct"]
+    if risk["stop_mode"] == "atr" and atr_pct:
+        pct_dist = min(max(risk["atr_stop_mult"] * atr_pct, risk["stop_pct"]), risk["max_stop_pct"])
+    pct_dist *= risk["new_listing_stop_mult"] if new_listing else 1.0
+    if stop_pct_override:
+        pct_dist = stop_pct_override  # the scoring profile already chose a stop tier
     stop = stop_price(entry, direction, pct_dist)
     per_unit_loss = abs(entry - stop)
     max_margin = balance * risk["max_position_pct"] / 100
 
     if risk["stop_mode"] == "fixed":
         qty = risk["fixed_loss_usd"] / per_unit_loss
+        margin = qty * entry / leverage
+        if margin > max_margin:
+            qty *= max_margin / margin
+    elif risk["stop_mode"] == "atr":
+        qty = balance * risk["risk_per_trade_pct"] / 100 / per_unit_loss
         margin = qty * entry / leverage
         if margin > max_margin:
             qty *= max_margin / margin
@@ -79,6 +99,9 @@ class RiskGuard:
         """Return a pause reason if a daily/weekly limit is breached (and set the pause)."""
         now = now or self._now()
         self.roll_periods(st, equity, now)
+        paused = st.get("paused_until")
+        if paused and now < datetime.fromisoformat(paused):
+            return None  # already paused: never extend an existing pause
         day_loss = (st["day_start_equity"] - equity) / st["day_start_equity"] * 100 if st["day_start_equity"] else 0
         if day_loss >= self.r["max_daily_loss_pct"]:
             tomorrow = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)

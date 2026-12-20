@@ -1,0 +1,44 @@
+"""Optional Telegram alerts. Active only when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set."""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import urllib.parse
+from typing import Any, Callable, Dict, Iterable, Optional
+
+from .binance_public import http_json
+
+log = logging.getLogger(__name__)
+
+
+def _format(event: str, fields: Dict[str, Any], tag: str) -> str:
+    sym = fields.get("symbol", "")
+    if event == "open":
+        return (f"[{tag}] OPEN {fields['direction']} {sym} @ {fields['price']:.6g} "
+                f"x{fields['leverage']} stop {fields['stop']:.6g}")
+    if event == "closed":
+        return f"[{tag}] CLOSED {sym} realized ${fields['realized']:.2f} ({fields['reason']})"
+    rest = ", ".join(f"{k}={v}" for k, v in fields.items() if k != "symbol")
+    return f"[{tag}] {event.upper()} {sym} {rest}".strip()
+
+
+def telegram_notifier(events: Iterable[str], tag: str) -> Optional[Callable[[str, Dict[str, Any]], None]]:
+    token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    chat = os.environ.get("TELEGRAM_CHAT_ID")
+    if not token or not chat:
+        return None
+    wanted = set(events)
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+
+    def send(event: str, fields: Dict[str, Any]) -> None:
+        if event not in wanted:
+            return
+        body = urllib.parse.urlencode({"chat_id": chat, "text": _format(event, fields, tag)}).encode()
+        try:
+            http_json(url, method="POST", data=body, retries=1,
+                      headers={"Content-Type": "application/x-www-form-urlencoded"})
+        except Exception as exc:  # alerts must never break trading
+            log.warning("telegram alert failed: %s", exc)
+
+    return send

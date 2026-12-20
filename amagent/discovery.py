@@ -94,10 +94,11 @@ class Scanner:
                     sym, by_symbol[sym], spot_vol.get(sym, 0.0), funding.get(sym, 0.0),
                     daily=self.client.klines(sym, "1d", 15),
                     hourly=self.client.klines(sym, "1h", 49),
-                    k5m=self.client.klines(sym, "5m", 48),
-                    k4h=self.client.klines(sym, "4h", 4),
+                    k5m=self.client.klines(sym, "5m", 61),
+                    k4h=self.client.klines(sym, "4h", 25),
                     oi_hist=self.client.open_interest_hist(sym, "1h", 49),
                     onboard_ms=universe.get(sym), now_ms=now_ms,
+                    k1m=self.client.klines(sym, "1m", 61) if c.get("profile") == "v2" else None,
                 )
             except (HttpError, KeyError, ValueError) as exc:
                 log.warning("skipping %s: %s", sym, exc)

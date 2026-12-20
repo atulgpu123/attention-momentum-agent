@@ -37,6 +37,7 @@ class Scored:
     features: Optional[Features] = None
     gainer_rank: Optional[int] = None
     attention: Optional[AttentionSignal] = None
+    stop_pct: Optional[float] = None   # set by profiles with their own stop tiers
 
     def summary(self) -> Dict[str, Any]:
         f = self.features
@@ -68,6 +69,9 @@ def choose_direction(f: Features, att: Optional[AttentionSignal], c: Dict[str, A
 
 def score_candidate(f: Features, att: Optional[AttentionSignal], gainer_rank: Optional[int],
                     cfg: Dict[str, Any]) -> Scored:
+    if cfg["scoring"].get("profile") == "v2":
+        from .scoring_v2 import score_v2
+        return score_v2(f, att, gainer_rank, cfg)
     c = cfg["scoring"]
     r = cfg["risk"]
     reasons: List[str] = []
@@ -142,6 +146,10 @@ def score_candidate(f: Features, att: Optional[AttentionSignal], gainer_rank: Op
     elif pts >= c["candidate_score"]:
         verdict = CANDIDATE
     else:
+        verdict = WATCHLIST
+    chase = c.get("max_chase_24h_pct")
+    if chase is not None and s * f.chg_24h_pct > chase:
+        reasons.append(f"24h {f.chg_24h_pct:+.0f}% already extended: no chase")
         verdict = WATCHLIST
     if gated or direction == NONE:
         verdict = WATCHLIST

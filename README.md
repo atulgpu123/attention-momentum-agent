@@ -104,9 +104,81 @@ python3 -m amagent kill
 python3 -m amagent resume
 ```
 
-Paper state, journal and scan reports live in `data/paper/` (git-ignored).
+Paper state, journal and scan reports live in `data/paper/` (testnet: `data/testnet/`, mainnet: `data/live/`; all git-ignored).
+
+## Backtest
+
+```bash
+python3 -m amagent backtest                 # 180 days, 150 most-traded perps (config: backtest.*)
+python3 -m amagent backtest --days 90 --top 80
+python3 -m amagent backtest --symbols BTCUSDT,ETHUSDT,SOLUSDT
+```
+
+Replays the scanner, risk guard and rescan hour by hour on real Binance history
+(hourly candles, actual funding settlements, open interest where still available).
+Signals use data up to a bar's close and fill at the **next** bar's open; stops are checked
+against each bar's high/low and gaps fill at the open; fees, slippage and funding are charged.
+Output (`data/backtests/<time>/`): `report.json`, `trades.csv`, `equity.csv`.
+The report includes self-checks: PnL identity (balance = start + sum of trade PnL) and
+look-ahead (no entry before its signal). History is cached in `data/history/`.
+
+Known gaps vs live: no attention signal (no historical data exists), hourly rescan instead of
+15-minute, velocity from 1h bars, OI only for the last ~30 days, and the universe is *today's*
+most-traded coins, so coins that collapsed and were delisted are missing (survivorship bias makes
+results look better than reality).
+
+### Results so far (180 days to 2026-12-20, 150 most-traded perps, $1,000 start)
+
+| Setup | Return | Worst drawdown | Trades | Without best 3 trades |
+|---|---|---|---|---|
+| Original rules (4% stop, 5x, chase every gainer) | **-49%** | 69% | 179 | — |
+| **Current defaults** (volatility stop, 2% risk/trade, 2x, skip coins up >15% in 24h) | **+54%** | 15% | 83 | +0.4% |
+| Scoring profile v2 (tiered momentum scoring, 5x) | **-84%** | 86% | 1,219 | -97% |
+| BTC buy-and-hold, same window | -26% | | | |
+
+How the defaults were chosen: settings were tuned on the first 120 days only and checked on
+the last 60 days, which the tuning never saw (in-sample +19% / out-of-sample +30%).
+
+**Read this before trusting it:** almost all of the profit comes from a handful of runners
+(without the best three trades the result is flat), $94 of it is funding received, there are only
+83 trades, and the universe has survivorship bias. Treat it as "the risk controls work and there
+may be an edge", not as proof. Paper-trade or testnet it for weeks before any real money.
+
+## Scoring profiles
+- `v1` (default): the signal families described above, with the no-chase filter.
+- `v2`: tiered momentum-continuation scoring (short-term movers, entry timing on 5m/1m,
+  micro/macro volume velocity, tiered 5/8/12% stops; see `amagent/scoring_v2.py`). Select it with
+  `{"scoring": {"profile": "v2"}}`. It marks most gainers as strong and lost money in the backtest.
+  It is kept for research, not for trading.
+
+## Safeguards
+- **Capital cap:** `risk.max_capital_usd` limits the balance used for sizing, whatever the
+  account holds.
+- **Startup consistency check:** with `--live`, `run` compares exchange positions with the local
+  records and refuses to start if they disagree.
+- **No naked positions:** if the exchange stop cannot be placed, the new position is closed at once.
+- **Pauses never extend themselves:** a daily/weekly pause runs its course once.
+- **Paper realism:** slippage (`paper.slippage_bps`), taker fees and 8-hourly funding are applied.
+
+## Alerts (Telegram)
+Set `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` and the agent sends opens, closes, pauses,
+kill/resume, reconcile problems and loop errors (`alerts.events`). Create a bot with @BotFather,
+message it once, then read your chat id from `https://api.telegram.org/bot<TOKEN>/getUpdates`.
+
+## Run it 24/7
+- **macOS:** `./deploy/install-macos.sh` (paper) or `./deploy/install-macos.sh --live` with keys
+  exported. Logs in `data/logs/`. Remove with `./deploy/uninstall-macos.sh`. A sleeping Mac pauses
+  the agent; exchange stops still protect live positions.
+- **Linux server:** `deploy/amagent.service` (systemd).
+- **Docker:** `docker build -t amagent . && docker run -d --restart=always -v $PWD/data:/app/data --env-file .env amagent run`
 
 ## Live trading (testnet first)
+
+```bash
+export BINANCE_API_KEY=... BINANCE_API_SECRET=...   # testnet keys
+python3 -m amagent --live smoke-test                # open, stop, move stop, scale out, close, verify
+```
+
 
 ```bash
 export BINANCE_API_KEY=...     # testnet keys from testnet.binancefuture.com

@@ -12,6 +12,7 @@ from .attention import AttentionStore
 from .binance_public import PublicClient
 from .broker import FuturesBroker, PaperBroker
 from .config import DATA_DIR, load_config
+from .notify import telegram_notifier
 from .rescan import roe_pct
 from .state import StateStore
 
@@ -27,12 +28,18 @@ def _table(rows: List[dict], cols: List[str]) -> str:
 
 def build(args: argparse.Namespace) -> Agent:
     cfg = load_config(args.config)
-    data = DATA_DIR / ("live" if args.live else "paper")
-    store = StateStore(data / "state.json", cfg["paper"]["starting_balance"])
+    if args.live:
+        tag = "testnet" if cfg["live"]["testnet"] else "LIVE"
+    else:
+        tag = "paper"
+    data = DATA_DIR / ("live" if args.live and not cfg["live"]["testnet"] else
+                       "testnet" if args.live else "paper")
+    store = StateStore(data / "state.json", cfg["paper"]["starting_balance"],
+                       notifier=telegram_notifier(cfg["alerts"]["events"], tag))
     if args.live:
         broker = FuturesBroker(store, testnet=cfg["live"]["testnet"], taker_fee=cfg["paper"]["taker_fee"])
     else:
-        broker = PaperBroker(store, cfg["paper"]["taker_fee"])
+        broker = PaperBroker(store, cfg["paper"]["taker_fee"], cfg["paper"]["slippage_bps"])
     client = PublicClient(cfg["http"]["delay_seconds"], cfg["http"]["timeout_seconds"])
     attention = AttentionStore(DATA_DIR / "attention.json", cfg["attention"]["ttl_hours"])
     return Agent(cfg, client, broker, attention, data / "reports", use_llm=getattr(args, "llm", False))
@@ -95,6 +102,41 @@ def cmd_resume(args: argparse.Namespace) -> None:
     print("trading re-enabled")
 
 
+def cmd_backtest(args: argparse.Namespace) -> None:
+    import time as _time
+    from datetime import datetime, timezone
+    from .backtest import Backtester, buy_and_hold, load_series, HOUR_MS, DAY_MS
+    from .history import History
+
+    cfg = load_config(args.config)
+    if args.days:
+        cfg["backtest"]["days"] = args.days
+    if args.top:
+        cfg["backtest"]["universe_top_n"] = args.top
+    end_ms = (int(_time.time() * 1000) // HOUR_MS) * HOUR_MS
+    start_ms = end_ms - cfg["backtest"]["days"] * DAY_MS
+    client = PublicClient(cfg["backtest"]["delay_seconds"], cfg["http"]["timeout_seconds"])
+    history = History(client, DATA_DIR / "history")
+    syms = [x.strip().upper() for x in args.symbols.split(",")] if args.symbols else None
+    series = load_series(cfg, history, client, start_ms, end_ms, syms)
+    bt = Backtester(cfg, series, start_ms, end_ms)
+    report = bt.run()
+    if "BTCUSDT" in series:
+        report["benchmark_btc_buy_hold_pct"] = buy_and_hold(series["BTCUSDT"], start_ms, end_ms)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    out = DATA_DIR / "backtests" / stamp
+    bt.write(out, report)
+    print(json.dumps(report, indent=2))
+    print(f"\nwritten to {out}")
+
+
+def cmd_smoke(args: argparse.Namespace) -> None:
+    from .smoke import run_smoke_test
+    print("testnet smoke test:")
+    run_smoke_test(DATA_DIR / "smoke" / "state.json", args.symbol)
+    print("all steps passed")
+
+
 def cmd_attention(args: argparse.Namespace) -> None:
     cfg = load_config(args.config)
     store = AttentionStore(DATA_DIR / "attention.json", cfg["attention"]["ttl_hours"])
@@ -134,6 +176,16 @@ def main(argv: Optional[List[str]] = None) -> None:
     sub.add_parser("status", help="balance, open positions, recent closes").set_defaults(func=cmd_status)
     sub.add_parser("kill", help="close everything and disable trading").set_defaults(func=cmd_kill)
     sub.add_parser("resume", help="re-enable trading after kill/pause").set_defaults(func=cmd_resume)
+
+    b = sub.add_parser("backtest", help="replay the strategy on historical data")
+    b.add_argument("--days", type=int, help="history length (default config backtest.days)")
+    b.add_argument("--top", type=int, help="universe size by current volume")
+    b.add_argument("--symbols", help="comma-separated explicit universe")
+    b.set_defaults(func=cmd_backtest)
+
+    sm = sub.add_parser("smoke-test", help="testnet order lifecycle check (needs testnet keys)")
+    sm.add_argument("--symbol", default="BTCUSDT")
+    sm.set_defaults(func=cmd_smoke)
 
     a = sub.add_parser("attention", help="manage the attention watchlist")
     a.add_argument("action", choices=["add", "list", "clear"])

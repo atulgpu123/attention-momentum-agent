@@ -1,0 +1,20 @@
+# Linux server: copy to /etc/systemd/system/amagent.service, edit paths/user, then
+#   sudo systemctl daemon-reload && sudo systemctl enable --now amagent
+# Put secrets in /etc/amagent.env (chmod 600): BINANCE_API_KEY=..., BINANCE_API_SECRET=..., TELEGRAM_*=...
+[Unit]
+Description=attention-momentum-agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=amagent
+WorkingDirectory=/opt/attention-momentum-agent
+EnvironmentFile=-/etc/amagent.env
+Environment=PYTHONUNBUFFERED=1
+# paper mode; add --live after "amagent" for testnet/live
+ExecStart=/usr/bin/python3 -m amagent run
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

@@ -1,3 +1,4 @@
+import copy
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -90,9 +91,31 @@ class RiskTests(unittest.TestCase):
         self.assertLess(sz.risk_usd, 500.0)
 
     def test_percent_sizing_and_new_listing_wider_stop(self):
-        sz = size_position(1000, 10.0, SHORT, 5, CFG["risk"], new_listing=True)
+        risk = dict(CFG["risk"], stop_mode="percent")
+        sz = size_position(1000, 10.0, SHORT, 5, risk, new_listing=True)
         self.assertAlmostEqual(sz.margin, 200.0)
         self.assertAlmostEqual(sz.stop_price, 10 * (1 + 0.04 * 1.75))
+
+    def test_atr_sizing_risks_fixed_fraction(self):
+        risk = dict(CFG["risk"], stop_mode="atr", atr_stop_mult=0.5, stop_pct=4.0,
+                    max_stop_pct=15.0, risk_per_trade_pct=2.0, max_position_pct=20.0)
+        sz = size_position(1000, 10.0, LONG, 5, risk, atr_pct=20.0)   # 10% stop
+        self.assertAlmostEqual(sz.stop_price, 9.0)
+        self.assertAlmostEqual(sz.risk_usd, 20.0)                     # 2% of 1000
+        wild = size_position(1000, 10.0, LONG, 5, risk, atr_pct=80.0)  # clamped to 15%
+        self.assertAlmostEqual(wild.stop_price, 8.5)
+        calm = size_position(1000, 10.0, LONG, 2, risk, atr_pct=2.0)   # floor 4%, margin cap binds
+        self.assertAlmostEqual(calm.stop_price, 9.6)
+        self.assertAlmostEqual(calm.margin, 200.0)
+        self.assertLess(calm.risk_usd, 20.0)
+
+    def test_chase_filter_blocks_extended_move(self):
+        cfg = copy.deepcopy(CFG)
+        cfg["scoring"]["max_chase_24h_pct"] = 15.0
+        f = feat(chg_24h_pct=40.0)
+        s = score_candidate(f, None, 1, cfg)
+        self.assertEqual(s.verdict, "WATCHLIST")
+        self.assertTrue(any("no chase" in r for r in s.reasons))
 
     def test_guard_limits(self):
         g = RiskGuard(CFG["risk"])
@@ -108,6 +131,20 @@ class RiskTests(unittest.TestCase):
         self.assertTrue(g.can_open(st, "AUSDT", 880, later)[0])
         st["killed"] = True
         self.assertFalse(g.can_open(st, "AUSDT", 880, later)[0])
+
+
+class PauseTests(unittest.TestCase):
+    def test_weekly_pause_is_not_extended(self):
+        g = RiskGuard(CFG["risk"])
+        t = datetime(2026, 1, 5, 1, tzinfo=timezone.utc)  # Monday
+        st = {"positions": {}}
+        g.check_limits(st, 1000, t)
+        g.check_limits(st, 1000, t + timedelta(hours=20))   # next day, new day baseline
+        reason = g.check_limits(st, 790, t + timedelta(days=1, hours=1))
+        self.assertIn("weekly", reason)
+        first = st["paused_until"]
+        g.check_limits(st, 780, t + timedelta(days=2))
+        self.assertEqual(st["paused_until"], first)
 
 
 class RescanTests(unittest.TestCase):
@@ -159,7 +196,8 @@ class PaperBrokerTests(unittest.TestCase):
             self.assertAlmostEqual(store.data["balance"], 1005.0)
             b.check_stops({"XUSDT": 9.5})
             self.assertNotIn("XUSDT", store.data["positions"])
-            self.assertAlmostEqual(store.data["balance"], 1005.0 - 2.0)
+            # price gapped through the 9.6 stop to 9.5: fills at the worse price
+            self.assertAlmostEqual(store.data["balance"], 1005.0 - 2.5)
             store.save()
             self.assertTrue((Path(tmp) / "s.json").exists())
 
@@ -179,3 +217,34 @@ class AttentionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScoringV2Tests(unittest.TestCase):
+    def cfg(self):
+        c = copy.deepcopy(CFG)
+        c["scoring"]["profile"] = "v2"
+        return c
+
+    def test_mover_on_gainers_is_strong_long(self):
+        f = feat(chg_7d_pct=25.0, chg_24h_pct=8.0, last3_1h_pct=4.0, last3_4h_pct=6.0,
+                 entry_changes=[0.5, 0.3], micro_vol_vs_avg=2.5, oi_value_usd=80e6,
+                 funding_rate=-0.0002)
+        s = score_candidate(f, None, 3, self.cfg())
+        self.assertEqual(s.direction, LONG)
+        self.assertEqual(s.verdict, STRONG)
+        self.assertTrue(any("short-term mover" in r for r in s.reasons))
+        self.assertEqual(s.stop_pct, 5.0)
+
+    def test_short_needs_bearish_attention(self):
+        f = feat(chg_7d_pct=-20.0, chg_24h_pct=-6.0, funding_rate=0.001)
+        self.assertNotEqual(score_candidate(f, None, None, self.cfg()).direction, SHORT)
+        bear = AttentionSignal("TESTUSDT", ["a", "b"], 0, 2)
+        self.assertEqual(score_candidate(f, bear, None, self.cfg()).direction, SHORT)
+
+    def test_volatile_coin_gets_wide_stop_and_thin_volume_is_gated(self):
+        f = feat(chg_7d_pct=80.0, quote_volume_usd=2e6, spot_quote_volume_usd=0.0,
+                 last3_1h_pct=5.0)
+        s = score_candidate(f, None, 1, self.cfg())
+        self.assertEqual(s.stop_pct, 12.0)
+        self.assertTrue(s.gated)
+        self.assertEqual(s.verdict, WATCHLIST)

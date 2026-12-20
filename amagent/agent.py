@@ -14,7 +14,7 @@ from .binance_public import HttpError, PublicClient
 from .broker import PaperBroker
 from .discovery import Scanner
 from .rescan import ALERT, CLOSE, TAKE_PROFIT, assess
-from .risk import RiskGuard, size_position
+from .risk import RiskGuard, size_position, sizing_balance
 from .scoring import Scored
 from .features import candle_direction
 
@@ -72,8 +72,10 @@ class Agent:
             lev = self.guard.leverage_for(self.store.data, r.leverage)
             new_listing = bool(r.features and r.features.listing_age_days is not None
                                and r.features.listing_age_days <= self.cfg["risk"]["new_listing_days"])
-            sizing = size_position(self.store.data["balance"], price, r.direction, lev,
-                                   self.cfg["risk"], new_listing)
+            sizing = size_position(sizing_balance(self.store.data["balance"], self.cfg["risk"]),
+                                   price, r.direction, lev,
+                                   self.cfg["risk"], new_listing,
+                                   r.features.atr_pct if r.features else None, r.stop_pct)
             if not sizing:
                 log.info("%s: position too small, skipped", r.symbol)
                 continue
@@ -134,8 +136,30 @@ class Agent:
         self.store.log("resume")
         self.store.save()
 
+    def settle_funding(self) -> None:
+        """Paper mode: apply funding at each 8-hourly settlement (00/08/16 UTC)."""
+        slot = int(time.time() // (8 * 3600))
+        last = self.store.data.get("funding_slot")
+        if last is None:
+            self.store.data["funding_slot"] = slot
+            return
+        if slot > last and self.store.data["positions"]:
+            rates = {p["symbol"]: float(p.get("lastFundingRate") or 0) for p in self.client.premium_index()}
+            self.broker.apply_funding(rates, self.client.futures_prices())
+        self.store.data["funding_slot"] = slot
+
+    def check_consistency(self) -> None:
+        problems = self.broker.reconcile()
+        if problems:
+            for p in problems:
+                self.store.log("reconcile", problem=p)
+            self.store.save()
+            raise RuntimeError("exchange and agent records disagree; refusing to start:\n  "
+                               + "\n  ".join(problems))
+
     # --- loop ---
     def run_forever(self, dry_run: bool = False) -> None:
+        self.check_consistency()
         loop = self.cfg["loop"]
         scan_every = loop["scan_interval_minutes"] * 60
         rescan_every = self.cfg["rescan"]["interval_minutes"] * 60
@@ -151,7 +175,8 @@ class Agent:
                     last_rescan = now
                 else:
                     self.broker.check_stops(self.client.futures_prices())
-                    self.store.save()
+                self.settle_funding()
+                self.store.save()
                 if now - last_scan >= scan_every:
                     results = self.scan()
                     opened = self.act(results, dry_run=dry_run)
@@ -159,4 +184,5 @@ class Agent:
                     last_scan = now
             except (HttpError, OSError) as exc:
                 log.error("loop error: %s", exc)
+                self.store.log("error", error=str(exc)[:300])
             time.sleep(loop["tick_seconds"])

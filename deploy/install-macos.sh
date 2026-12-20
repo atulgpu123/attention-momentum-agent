@@ -1,0 +1,41 @@
+#!/bin/bash
+# Install the agent as a macOS LaunchAgent (paper mode by default).
+#   ./deploy/install-macos.sh            # paper
+#   ./deploy/install-macos.sh --live     # testnet/live: export BINANCE_API_KEY/SECRET first
+# Stop/remove: ./deploy/uninstall-macos.sh
+set -euo pipefail
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+MODE="paper"; EXTRA=""
+if [[ "${1:-}" == "--live" ]]; then MODE="live"; EXTRA="<string>--live</string>"; fi
+LABEL="com.amagent.${MODE}"
+PLIST="$HOME/Library/LaunchAgents/${LABEL}.plist"
+PY="$(command -v python3)"
+mkdir -p "$REPO/data/logs" "$HOME/Library/LaunchAgents"
+
+ENV_XML=""
+for var in BINANCE_API_KEY BINANCE_API_SECRET AMAGENT_ALLOW_MAINNET TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID ANTHROPIC_API_KEY; do
+  if [[ -n "${!var:-}" ]]; then ENV_XML+="<key>${var}</key><string>${!var}</string>"; fi
+done
+
+cat > "$PLIST" <<PL
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>${LABEL}</string>
+  <key>ProgramArguments</key><array>
+    <string>${PY}</string><string>-m</string><string>amagent</string>${EXTRA}<string>run</string>
+  </array>
+  <key>WorkingDirectory</key><string>${REPO}</string>
+  <key>EnvironmentVariables</key><dict><key>PYTHONUNBUFFERED</key><string>1</string>${ENV_XML}</dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>60</integer>
+  <key>StandardOutPath</key><string>${REPO}/data/logs/${MODE}.log</string>
+  <key>StandardErrorPath</key><string>${REPO}/data/logs/${MODE}.log</string>
+</dict></plist>
+PL
+chmod 600 "$PLIST"   # may contain API keys
+launchctl bootout "gui/$(id -u)/${LABEL}" 2>/dev/null || true
+launchctl bootstrap "gui/$(id -u)" "$PLIST"
+echo "installed ${LABEL}; logs: ${REPO}/data/logs/${MODE}.log"
+echo "note: macOS sleep pauses the agent. Keep the Mac awake (e.g. 'caffeinate -s') or use a server."
