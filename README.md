@@ -151,6 +151,22 @@ winners (removing the best three trades leaves roughly zero), and the 90% range 
 Run it on paper or demo money for at least 4–8 weeks and compare live results with these numbers
 before risking anything; if you do go live, start at 1% risk per trade (`risk.risk_per_trade_pct`).
 
+### Three-year walk-forward (Binance, 1,095 days to 2026-12-20, 12 quarters run separately)
+
+| Setup | Median quarter | Worst quarter | Losing quarters | 3 years | Worst drawdown | Without best 3 | 90% range |
+|---|---|---|---|---|---|---|---|
+| **1% risk per trade (default)** | +3.9 | -15.9 | 4 of 12 | +143 | 31 | +60 | -19 … +307 |
+| 2% risk per trade | +8.6 | -26.0 | 5 of 12 | +394 | 48 | +101 | -122 … +916 |
+
+Quarterly returns at 1% risk: +29.6, +2.2, +10.0, -1.8, +0.5, -15.9, +59.3, -6.8, -4.7, +5.7, +29.0, +9.1.
+Unlike the one-year test, the profit no longer depends on a few trades (+60% without the best
+three), which is the best evidence so far that the edge is real. 1% stays the default: 2% roughly
+triples the return but its bad-case range goes past a total loss.
+
+Funding carry (short perp + hold spot while funding is rich) over the same three years: +12%,
+almost all in the first year's hot market, worst drawdown under 1%. Not worth running in quiet
+markets like 2026.
+
 ### Bybit check (same year, Bybit prices, funding and open interest, 0.055% taker fee)
 
 | Setup | Q1 | Q2 | Q3 | Q4 | Year | Worst drawdown | Without best 3 | 90% range |
