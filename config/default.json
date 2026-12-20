@@ -67,7 +67,9 @@
     "emergency_from_roe_pct": 20.0,
     "emergency_to_roe_pct": 10.0,
     "emergency_sell_frac": 0.5,
-    "liq_alert_frac": 0.3
+    "liq_alert_frac": 0.3,
+    "time_stop_hours": null,
+    "time_stop_min_peak_roe_pct": 5.0
   },
   "loop": {
     "scan_interval_minutes": 30,
@@ -96,10 +98,11 @@
   },
   "backtest": {
     "days": 180,
-    "universe_top_n": 150,
+    "universe_top_n": 200,
     "scan_every_hours": 1,
     "oi_days": 30,
-    "delay_seconds": 0.35
+    "delay_seconds": 0.35,
+    "include_delisted": true
   },
   "alerts": {
     "events": [
@@ -111,7 +114,8 @@
       "alert",
       "error",
       "reconcile"
-    ]
+    ],
+    "macos": true
   },
   "scoring_v2": {
     "strong_min": 10,
@@ -187,5 +191,10 @@
       "volatile_stop_pct": 12.0,
       "volatile_threshold_7d_pct": 50
     }
+  },
+  "regime_filter": {
+    "enabled": false,
+    "symbol": "BTCUSDT",
+    "sma_days": 20
   }
 }

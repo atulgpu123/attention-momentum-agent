@@ -30,6 +30,7 @@ cat > "$PLIST" <<PL
 <plist version="1.0"><dict>
   <key>Label</key><string>${LABEL}</string>
   <key>ProgramArguments</key><array>
+    <string>/usr/bin/caffeinate</string><string>-i</string><string>-s</string>
     <string>${PY}</string><string>-m</string><string>amagent</string>${EXTRA}<string>run</string>
   </array>
   <key>WorkingDirectory</key><string>${REPO}</string>
@@ -47,4 +48,5 @@ launchctl bootstrap "gui/$(id -u)" "$PLIST"
 echo "installed ${LABEL} (running from ${REPO})"
 echo "logs:   ${REPO}/data/logs/${MODE}.log"
 echo "status: cd ${REPO} && python3 -m amagent status"
-echo "note: macOS sleep pauses the agent. Keep the Mac awake (e.g. 'caffeinate -s') or use a server."
+echo "the service keeps the Mac from idle-sleeping while it runs (and from system sleep on power);"
+echo "closing the lid on battery still sleeps the Mac."

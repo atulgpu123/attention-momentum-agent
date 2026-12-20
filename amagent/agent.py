@@ -14,7 +14,7 @@ from .binance_public import HttpError, PublicClient
 from .broker import PaperBroker
 from .discovery import Scanner
 from .rescan import ALERT, CLOSE, TAKE_PROFIT, assess
-from .risk import RiskGuard, size_position, sizing_balance
+from .risk import RiskGuard, regime_allows, size_position, sizing_balance
 from .scoring import Scored
 from .features import candle_direction
 
@@ -52,6 +52,18 @@ class Agent:
                  and r.direction in ("LONG", "SHORT") and r.leverage > 0]
         if not picks:
             return []
+        rf = self.cfg.get("regime_filter") or {}
+        if rf.get("enabled"):
+            # closed daily candles of the reference coin (the last row is still forming)
+            k = self.client.klines(rf["symbol"], "1d", rf["sma_days"] + 2)[:-1]
+            closes = [float(x[4]) for x in k]
+            kept = [r for r in picks if regime_allows(r.direction, closes, self.cfg)]
+            for r in picks:
+                if r not in kept:
+                    log.info("%s %s blocked by market regime filter", r.direction, r.symbol)
+            picks = kept
+            if not picks:
+                return []
         reviews = llm_review.review(picks, self.cfg) if self.use_llm else {}
         prices = self.client.futures_prices()
         equity = self.broker.equity(prices)
@@ -105,7 +117,7 @@ class Agent:
                 log.warning("rescan %s: %s", sym, exc)
                 continue
             trend = [candle_direction(k) for k in k4h[-4:-1]]
-            d = assess(pos, price, trend, self.cfg)
+            d = assess(pos, price, trend, self.cfg, datetime.now(timezone.utc))
             if d.new_stop is not None:
                 self.broker.update_stop(sym, d.new_stop)
             if d.action == TAKE_PROFIT:

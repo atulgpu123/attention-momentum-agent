@@ -248,3 +248,24 @@ class ScoringV2Tests(unittest.TestCase):
         self.assertEqual(s.stop_pct, 12.0)
         self.assertTrue(s.gated)
         self.assertEqual(s.verdict, WATCHLIST)
+
+
+class ImprovementOptionTests(unittest.TestCase):
+    def test_regime_filter(self):
+        from amagent.risk import regime_allows
+        cfg = {"regime_filter": {"enabled": True, "sma_days": 3}}
+        self.assertTrue(regime_allows("LONG", [10, 10, 10, 12], cfg))
+        self.assertFalse(regime_allows("SHORT", [10, 10, 10, 12], cfg))
+        self.assertFalse(regime_allows("LONG", [12, 12, 12, 9], cfg))
+        self.assertTrue(regime_allows("LONG", [12, 12, 12, 9], {"regime_filter": {"enabled": False}}))
+
+    def test_time_stop_closes_stale_trade(self):
+        cfg = copy.deepcopy(CFG)
+        cfg["rescan"]["time_stop_hours"] = 24
+        cfg["rescan"]["time_stop_min_peak_roe_pct"] = 5.0
+        opened = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        pos = dict(symbol="T", direction=LONG, entry=100.0, leverage=2, stop=95.0, qty=1.0,
+                   opened=opened.isoformat(), peak_roe=2.0, best_price=101.0)
+        self.assertEqual(assess(pos, 100.5, [0, 0, 0], cfg, opened + timedelta(hours=30)).action, CLOSE)
+        pos["peak_roe"] = 2.0
+        self.assertNotEqual(assess(pos, 100.5, [0, 0, 0], cfg, opened + timedelta(hours=10)).action, CLOSE)

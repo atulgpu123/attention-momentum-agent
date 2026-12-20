@@ -34,7 +34,7 @@ from .broker import PaperBroker
 from .features import Features, candle_direction, pct, tf_stats
 from .history import HOUR_MS, History
 from .rescan import ALERT, CLOSE, TAKE_PROFIT, assess, roe_pct
-from .risk import RiskGuard, size_position, sizing_balance
+from .risk import RiskGuard, regime_allows, size_position, sizing_balance
 from .scoring import score_candidate
 from .state import StateStore
 
@@ -90,6 +90,16 @@ class Series:
         """Funding events with a < t <= b."""
         lo, hi = bisect_right(self.funding_t, a), bisect_right(self.funding_t, b)
         return self.funding_r[lo:hi]
+
+    def daily_closes(self, close_ms: int, n: int) -> List[float]:
+        """Closes of the last n closed UTC daily candles before close_ms (like live 1d klines)."""
+        day_end = (close_ms // DAY_MS) * DAY_MS
+        out = []
+        for d in range(n, 0, -1):
+            i = self.idx.get(day_end - (d - 1) * DAY_MS - HOUR_MS)
+            if i is not None:
+                out.append(self.c[i])
+        return out
 
     def trend_4h(self, close_ms: int) -> List[int]:
         """Direction of the three most recent closed, UTC-aligned 4h candles at close_ms."""
@@ -218,6 +228,11 @@ class Backtester:
                               and f.listing_age_days <= self.cfg["risk"]["new_listing_days"],
                               "atr_pct": f.atr_pct, "stop_pct": sc.stop_pct,
                               "reasons": sc.reasons})
+        rf = self.cfg.get("regime_filter") or {}
+        ref = self.series.get(rf.get("symbol", "BTCUSDT"))
+        if rf.get("enabled") and ref is not None:
+            closes = ref.daily_closes(T + HOUR_MS, rf["sma_days"] + 1)
+            picks = [p for p in picks if regime_allows(p["direction"], closes, self.cfg)]
         picks.sort(key=lambda p: p["score"], reverse=True)
         self.signals.extend(picks)
         return picks
@@ -252,6 +267,9 @@ class Backtester:
             s = self.series[sym]
             i = s.idx.get(T)
             if i is None:
+                if s.t and T > s.t[-1] + 24 * HOUR_MS:
+                    # no data for a day after the last candle: delisted, settle at the last close
+                    self.broker.close(sym, s.c[-1], "delisted")
                 continue
             # 2. stops (gap through the stop fills at the open)
             if self.broker.stop_hit(pos, s.l[i], s.h[i]):
@@ -268,7 +286,7 @@ class Backtester:
             if i is None:
                 continue
             price = s.c[i]
-            d = assess(pos, price, s.trend_4h(T + HOUR_MS), self.cfg)
+            d = assess(pos, price, s.trend_4h(T + HOUR_MS), self.cfg, dt(T + HOUR_MS))
             if d.new_stop is not None:
                 self.broker.update_stop(sym, d.new_stop)
             if d.action == TAKE_PROFIT:
@@ -394,17 +412,29 @@ class Backtester:
                 w.writerow([dt(ts).isoformat(), round(e, 4)])
 
 
-def load_series(cfg: Dict[str, Any], history: History, client: PublicClient,
-                start_ms: int, end_ms: int, symbols: Optional[List[str]] = None) -> Dict[str, Series]:
+def universe_symbols(cfg: Dict[str, Any], client: PublicClient, start_ms: int) -> Tuple[List[str], Dict[str, Any]]:
+    """Today's most-traded perps plus perps delisted after start_ms (reduces survivorship bias)."""
     bt, u = cfg["backtest"], cfg["universe"]
     info = client.futures_exchange_info()
-    perps = {s["symbol"]: s.get("onboardDate") for s in info["symbols"]
-             if s.get("contractType") == "PERPETUAL" and s.get("status") == "TRADING"
-             and s.get("quoteAsset") == u["quote_asset"]}
+    perps = [s for s in info["symbols"] if s.get("contractType") == "PERPETUAL"
+             and s.get("quoteAsset") == u["quote_asset"]]
+    onboard = {s["symbol"]: s.get("onboardDate") for s in perps}
+    live = {s["symbol"] for s in perps if s.get("status") == "TRADING"}
+    tickers = [t for t in client.futures_tickers() if t["symbol"] in live]
+    tickers.sort(key=lambda t: float(t["quoteVolume"]), reverse=True)
+    symbols = [t["symbol"] for t in tickers[: bt["universe_top_n"]]]
+    if bt.get("include_delisted", True):
+        symbols += [s["symbol"] for s in perps if s.get("status") == "SETTLING"
+                    and int(s.get("deliveryDate") or 0) > start_ms]
+    return symbols, onboard
+
+
+def load_series(cfg: Dict[str, Any], history: History, client: PublicClient,
+                start_ms: int, end_ms: int, symbols: Optional[List[str]] = None) -> Dict[str, Series]:
+    bt = cfg["backtest"]
+    auto, perps = universe_symbols(cfg, client, start_ms)
     if symbols is None:
-        tickers = [t for t in client.futures_tickers() if t["symbol"] in perps]
-        tickers.sort(key=lambda t: float(t["quoteVolume"]), reverse=True)
-        symbols = [t["symbol"] for t in tickers[: bt["universe_top_n"]]]
+        symbols = auto
     fetch_start = start_ms - WARMUP_HOURS * HOUR_MS
     oi_start = max(fetch_start, end_ms - bt["oi_days"] * DAY_MS)
     out: Dict[str, Series] = {}

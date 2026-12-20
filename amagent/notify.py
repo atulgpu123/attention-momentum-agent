@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import subprocess
+import sys
 import urllib.parse
 from typing import Any, Callable, Dict, Iterable, Optional
 
@@ -40,5 +42,39 @@ def telegram_notifier(events: Iterable[str], tag: str) -> Optional[Callable[[str
                       headers={"Content-Type": "application/x-www-form-urlencoded"})
         except Exception as exc:  # alerts must never break trading
             log.warning("telegram alert failed: %s", exc)
+
+    return send
+
+
+def macos_notifier(events: Iterable[str], tag: str) -> Optional[Callable[[str, Dict[str, Any]], None]]:
+    """Desktop notifications on macOS (no account needed)."""
+    if sys.platform != "darwin":
+        return None
+    wanted = set(events)
+
+    def send(event: str, fields: Dict[str, Any]) -> None:
+        if event not in wanted:
+            return
+        text = _format(event, fields, tag).replace("\\", "").replace('"', "'")
+        try:
+            subprocess.run(["osascript", "-e",
+                            f'display notification "{text}" with title "Trading agent" sound name "Glass"'],
+                           timeout=10, check=False, capture_output=True)
+        except Exception as exc:
+            log.warning("macOS notification failed: %s", exc)
+
+    return send
+
+
+def build_notifier(alerts: Dict[str, Any], tag: str) -> Optional[Callable[[str, Dict[str, Any]], None]]:
+    events = alerts.get("events", [])
+    channels = [c for c in (telegram_notifier(events, tag),
+                            macos_notifier(events, tag) if alerts.get("macos", True) else None) if c]
+    if not channels:
+        return None
+
+    def send(event: str, fields: Dict[str, Any]) -> None:
+        for c in channels:
+            c(event, fields)
 
     return send

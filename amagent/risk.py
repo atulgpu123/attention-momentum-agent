@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 
 @dataclass
@@ -139,3 +139,15 @@ class RiskGuard:
         if st.get("total_trades", 0) == 0:
             lev = min(lev, self.r["first_trade_leverage"])
         return max(lev, 1)
+
+
+def regime_allows(direction: str, daily_closes: List[float], cfg: Dict[str, Any]) -> bool:
+    """Market regime gate: longs only while the reference coin (BTC) is above its moving
+    average, shorts only while below. Always true when the filter is off or data is short."""
+    rf = cfg.get("regime_filter") or {}
+    n = rf.get("sma_days", 20)
+    if not rf.get("enabled") or len(daily_closes) < n:
+        return True
+    sma = sum(daily_closes[-n:]) / n
+    above = daily_closes[-1] > sma
+    return above if direction == "LONG" else not above

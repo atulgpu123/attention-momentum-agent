@@ -12,7 +12,7 @@ from .attention import AttentionStore
 from .binance_public import PublicClient
 from .broker import FuturesBroker, PaperBroker
 from .config import DATA_DIR, load_config
-from .notify import telegram_notifier
+from .notify import build_notifier
 from .rescan import roe_pct
 from .state import StateStore
 
@@ -35,7 +35,7 @@ def build(args: argparse.Namespace) -> Agent:
     data = DATA_DIR / ("live" if args.live and not cfg["live"]["testnet"] else
                        "testnet" if args.live else "paper")
     store = StateStore(data / "state.json", cfg["paper"]["starting_balance"],
-                       notifier=telegram_notifier(cfg["alerts"]["events"], tag))
+                       notifier=build_notifier(cfg["alerts"], tag))
     if args.live:
         broker = FuturesBroker(store, testnet=cfg["live"]["testnet"], taker_fee=cfg["paper"]["taker_fee"])
     else:

@@ -9,6 +9,8 @@ Every interval, for each open position:
 """
 from __future__ import annotations
 
+from datetime import datetime
+
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
@@ -41,7 +43,8 @@ def _better(direction: str, a: Optional[float], b: float) -> float:
     return max(a, b) if direction == "LONG" else min(a, b)
 
 
-def assess(pos: Dict[str, Any], price: float, trend_4h: List[int], cfg: Dict[str, Any]) -> Decision:
+def assess(pos: Dict[str, Any], price: float, trend_4h: List[int], cfg: Dict[str, Any],
+           now: Optional[datetime] = None) -> Decision:
     c = cfg["rescan"]
     d = pos["direction"]
     s = 1 if d == "LONG" else -1
@@ -67,6 +70,14 @@ def assess(pos: Dict[str, Any], price: float, trend_4h: List[int], cfg: Dict[str
     if peak >= c["emergency_from_roe_pct"] and roe < c["emergency_to_roe_pct"]:
         return Decision(TAKE_PROFIT, c["emergency_sell_frac"], None,
                         f"ROE fell from {peak:.1f}% to {roe:.1f}%: sell {c['emergency_sell_frac']:.0%}")
+
+    # 2b. time stop: a trade that has gone nowhere ties up margin
+    ts = c.get("time_stop_hours")
+    if ts and now is not None and pos.get("opened"):
+        held_h = (now - datetime.fromisoformat(pos["opened"])).total_seconds() / 3600
+        if held_h >= ts and peak < c.get("time_stop_min_peak_roe_pct", 0.0):
+            return Decision(CLOSE, 1.0, None, f"time stop: {held_h:.0f}h without reaching "
+                                              f"{c.get('time_stop_min_peak_roe_pct', 0.0):.0f}% ROE")
 
     if roe <= 0:
         return Decision(HOLD, reason=f"ROE {roe:.1f}%: trusting the stop")
