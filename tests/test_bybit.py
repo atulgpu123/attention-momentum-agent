@@ -140,3 +140,61 @@ class BybitBrokerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BybitHistoryPagingTest(unittest.TestCase):
+    def test_klines_page_backwards_over_long_ranges(self):
+        import tempfile
+        from pathlib import Path
+        from amagent.bybit import BybitHistory
+        start, end = 0, 2500 * H
+        def fake(url, timeout=15):
+            q = dict(parse_qsl(urlparse(url).query))
+            lo, hi, lim = int(q["start"]), int(q["end"]), int(q["limit"])
+            ts = [t for t in range(lo - lo % H, hi + 1, H) if lo <= t <= hi][-lim:]  # newest `limit`
+            rows = [[str(t), "1", "1", "1", "1", "0", "0"] for t in reversed(ts)]
+            return {"retCode": 0, "result": {"list": rows}}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(bybit, "http_json", fake):
+            k = BybitHistory(BybitPublicClient(0), Path(d)).klines_1h("AUSDT", start, end)
+        self.assertEqual(len(k), 2500)
+        self.assertEqual((k[0][0], k[-1][0]), (0, 2499 * H))
+
+
+class BybitErrorHandlingTests(unittest.TestCase):
+    def test_rate_limit_is_retried(self):
+        calls = []
+        def fake(url, timeout=15):
+            calls.append(url)
+            if len(calls) < 3:
+                return {"retCode": 10006, "retMsg": "Too many visits", "result": {}}
+            return {"retCode": 0, "result": {"list": []}}
+        with mock.patch.object(bybit, "http_json", fake), mock.patch.object(bybit.time, "sleep", lambda s: None):
+            self.assertEqual(BybitPublicClient(0)._get("/v5/market/tickers", {"category": "linear"}), {"list": []})
+        self.assertEqual(len(calls), 3)
+
+    def test_other_errors_become_http_errors(self):
+        from amagent.binance_public import HttpError
+        with mock.patch.object(bybit, "http_json", lambda url, timeout=15: {"retCode": 10001, "retMsg": "bad"}):
+            with self.assertRaises(HttpError):
+                BybitPublicClient(0)._get("/v5/market/kline", {})
+
+    def test_failed_history_download_is_not_cached(self):
+        import tempfile
+        from pathlib import Path
+        from amagent.binance_public import HttpError
+        from amagent.bybit import BybitHistory
+        state = {"fail": True}
+        def fake(url, timeout=15):
+            q = dict(parse_qsl(urlparse(url).query))
+            if state["fail"] and int(q["end"]) < 1500 * H:   # second page fails
+                return {"retCode": 10001, "retMsg": "boom"}
+            hi, lo = int(q["end"]), int(q["start"])
+            ts = [t for t in range(lo, hi + 1, H)][-1000:]
+            return {"retCode": 0, "result": {"list": [[str(t), "1", "1", "1", "1", "0", "0"] for t in reversed(ts)]}}
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(bybit, "http_json", fake):
+            h = BybitHistory(BybitPublicClient(0), Path(d))
+            with self.assertRaises(HttpError):
+                h.klines_1h("AUSDT", 0, 2500 * H)
+            self.assertEqual(list(Path(d).iterdir()), [])     # nothing cached
+            state["fail"] = False
+            self.assertEqual(len(h.klines_1h("AUSDT", 0, 2500 * H)), 2500)

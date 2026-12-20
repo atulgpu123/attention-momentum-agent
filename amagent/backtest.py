@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from .binance_public import PublicClient
+from .binance_public import HttpError, PublicClient
 from .broker import PaperBroker
 from .features import Features, candle_direction, pct, tf_stats
 from .history import HOUR_MS, History
@@ -438,16 +438,28 @@ def load_series(cfg: Dict[str, Any], history: History, client: PublicClient,
     fetch_start = start_ms - WARMUP_HOURS * HOUR_MS
     oi_start = max(fetch_start, end_ms - bt["oi_days"] * DAY_MS)
     out: Dict[str, Series] = {}
+    skipped: List[str] = []
     t0 = time.monotonic()
     for n, sym in enumerate(symbols, 1):
-        k = history.klines_1h(sym, fetch_start, end_ms)
-        if len(k) < 48:
+        try:
+            k = history.klines_1h(sym, fetch_start, end_ms)
+            if len(k) < 48:
+                continue
+            f = history.funding(sym, fetch_start, end_ms)
+        except HttpError as exc:  # nothing was cached; the next run retries this symbol
+            log.warning("skipping %s: %s", sym, exc)
+            skipped.append(sym)
             continue
-        f = history.funding(sym, fetch_start, end_ms)
-        oi = history.open_interest(sym, oi_start, end_ms)
+        try:
+            oi = history.open_interest(sym, oi_start, end_ms)
+        except HttpError as exc:
+            log.warning("%s: no open-interest history (%s)", sym, exc)
+            oi = []
         out[sym] = Series.from_raw(sym, k, perps.get(sym), f, oi)
         if n % 10 == 0:
             log.info("loaded %d/%d symbols (%.0fs)", n, len(symbols), time.monotonic() - t0)
+    if skipped:
+        log.warning("%d symbols skipped after errors: %s", len(skipped), ", ".join(skipped))
     return out
 
 

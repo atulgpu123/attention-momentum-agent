@@ -43,6 +43,7 @@ INTERVAL_MS = {"1m": 60_000, "5m": 300_000, "15m": 900_000, "1h": HOUR_MS, "4h":
                "1d": 24 * HOUR_MS, "1w": 7 * 24 * HOUR_MS}
 NON_CRYPTO = {"stock", "ETF", "commodity", "forex"}
 RECV_WINDOW = "5000"
+RATE_LIMITED = 10006
 
 
 class BybitError(RuntimeError):
@@ -80,14 +81,27 @@ class BybitPublicClient:
         self._last = 0.0
 
     def _get(self, path: str, params: Optional[Dict[str, Any]] = None) -> Any:
-        wait = self.delay - (time.monotonic() - self._last)
-        if wait > 0:
-            time.sleep(wait)
+        """Public GET. Waits and retries when Bybit rate-limits (retCode 10006); any other
+        error is raised as HttpError, which callers already treat as 'skip this symbol'."""
         query = ("?" + urllib.parse.urlencode(params)) if params else ""
-        try:
-            return _result(http_json(PUBLIC + path + query, timeout=self.timeout))
-        finally:
-            self._last = time.monotonic()
+        backoff = 1.0
+        for attempt in range(6):
+            wait = self.delay - (time.monotonic() - self._last)
+            if wait > 0:
+                time.sleep(wait)
+            try:
+                resp = http_json(PUBLIC + path + query, timeout=self.timeout)
+            finally:
+                self._last = time.monotonic()
+            code = resp.get("retCode") if isinstance(resp, dict) else None
+            if code == 0:
+                return resp.get("result")
+            if code == RATE_LIMITED and attempt < 5:
+                time.sleep(backoff)
+                backoff *= 2
+                continue
+            raise HttpError(int(code) if isinstance(code, int) else 0, f"Bybit {path}: {resp}")
+        raise HttpError(RATE_LIMITED, f"Bybit {path}: still rate-limited")
 
     def _instruments(self, status: Optional[str] = None) -> List[Dict[str, Any]]:
         rows: List[Dict[str, Any]] = []
@@ -160,7 +174,9 @@ class BybitPublicClient:
 
 
 class BybitHistory:
-    """Backtest history from Bybit (same interface as amagent.history.History)."""
+    """Backtest history from Bybit (same interface as amagent.history.History).
+
+    Errors propagate instead of truncating: a partial download is never cached."""
 
     def __init__(self, client: BybitPublicClient, cache_dir: Path):
         self.client = client
@@ -177,26 +193,23 @@ class BybitHistory:
 
     def klines_1h(self, symbol: str, start_ms: int, end_ms: int) -> List[List[Any]]:
         def fetch() -> List[List[Any]]:
+            # Bybit returns the NEWEST `limit` candles inside [start, end], so page backwards
             rows: Dict[int, List[Any]] = {}
-            cursor = start_ms
-            while cursor < end_ms:
-                try:
-                    batch = self.client._get("/v5/market/kline", {
-                        "category": CATEGORY, "symbol": symbol, "interval": "60",
-                        "start": cursor, "end": end_ms - 1, "limit": 1000}).get("list") or []
-                except (HttpError, BybitError) as exc:
-                    log.debug("klines %s: %s", symbol, exc)
-                    break
+            cursor = end_ms - 1
+            while cursor >= start_ms:
+                batch = self.client._get("/v5/market/kline", {
+                    "category": CATEGORY, "symbol": symbol, "interval": "60",
+                    "start": start_ms, "end": cursor, "limit": 1000}).get("list") or []
                 if not batch:
                     break
                 for r in batch:
                     ts = int(r[0])
                     if start_ms <= ts < end_ms:
                         rows[ts] = to_binance_kline(r, HOUR_MS)
-                latest = max(int(r[0]) for r in batch)
-                if latest + HOUR_MS <= cursor:
+                earliest = min(int(r[0]) for r in batch)
+                if earliest > cursor or len(batch) < 1000:
                     break
-                cursor = latest + HOUR_MS
+                cursor = earliest - 1
             return [rows[k] for k in sorted(rows)]
         return self._cached(f"by_k1h_{symbol}_{start_ms}_{end_ms}.json", fetch)
 
@@ -205,12 +218,9 @@ class BybitHistory:
             out: Dict[int, float] = {}
             cursor = end_ms
             while cursor > start_ms:
-                try:
-                    batch = self.client._get("/v5/market/funding/history", {
-                        "category": CATEGORY, "symbol": symbol, "startTime": start_ms,
-                        "endTime": cursor, "limit": 200}).get("list") or []
-                except (HttpError, BybitError):
-                    break
+                batch = self.client._get("/v5/market/funding/history", {
+                    "category": CATEGORY, "symbol": symbol, "startTime": start_ms,
+                    "endTime": cursor, "limit": 200}).get("list") or []
                 if not batch:
                     break
                 for b in batch:
@@ -227,12 +237,9 @@ class BybitHistory:
             coins: Dict[int, float] = {}
             cursor = end_ms
             while cursor > start_ms:
-                try:
-                    batch = self.client._get("/v5/market/open-interest", {
-                        "category": CATEGORY, "symbol": symbol, "intervalTime": "1h",
-                        "startTime": start_ms, "endTime": cursor, "limit": 200}).get("list") or []
-                except (HttpError, BybitError):
-                    break
+                batch = self.client._get("/v5/market/open-interest", {
+                    "category": CATEGORY, "symbol": symbol, "intervalTime": "1h",
+                    "startTime": start_ms, "endTime": cursor, "limit": 200}).get("list") or []
                 if not batch:
                     break
                 for b in batch:

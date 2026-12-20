@@ -44,6 +44,9 @@ def build(args: argparse.Namespace) -> Agent:
             tag = "paper"
         data = DATA_DIR / ("live" if args.live and not cfg["live"]["testnet"] else
                            "testnet" if args.live else "paper")
+    if cfg.get("instance"):  # a separate experiment: its own state, journal and alert tag
+        tag = cfg["instance"]
+        data = DATA_DIR / cfg["instance"]
     store = StateStore(data / "state.json", cfg["paper"]["starting_balance"],
                        notifier=build_notifier(cfg["alerts"], tag))
     if ex == "bybit":

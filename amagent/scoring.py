@@ -72,6 +72,9 @@ def score_candidate(f: Features, att: Optional[AttentionSignal], gainer_rank: Op
     if cfg["scoring"].get("profile") == "v2":
         from .scoring_v2 import score_v2
         return score_v2(f, att, gainer_rank, cfg)
+    if cfg["scoring"].get("profile") == "lana":
+        from .scoring_lana import score_lana
+        return score_lana(f, att, gainer_rank, cfg)
     c = cfg["scoring"]
     r = cfg["risk"]
     reasons: List[str] = []

@@ -192,7 +192,11 @@ class Agent:
         last_scan = last_rescan = float("-inf")
         log.info("agent running (%s broker, scan every %dm, rescan every %dm)", self.broker.name,
                  loop["scan_interval_minutes"], self.cfg["rescan"]["interval_minutes"])
+        stop_at = self.cfg["loop"].get("stop_at")
         while True:
+            if stop_at and datetime.now(timezone.utc) >= datetime.fromisoformat(stop_at):
+                self.finish(f"scheduled end of run ({stop_at})")
+                return
             now = time.monotonic()
             try:
                 if now - last_rescan >= rescan_every:
@@ -211,4 +215,36 @@ class Agent:
             except (HttpError, OSError) as exc:
                 log.error("loop error: %s", exc)
                 self.store.log("error", error=str(exc)[:300])
+            except Exception as exc:  # e.g. an order the exchange rejected
+                log.exception("unexpected error")
+                self.store.log("error", error=f"{type(exc).__name__}: {str(exc)[:300]}")
+                self._safety_check()
             time.sleep(loop["tick_seconds"])
+
+    def _safety_check(self) -> None:
+        """After an unexpected error: if agent and exchange disagree, stop opening trades."""
+        try:
+            problems = self.broker.reconcile()
+        except Exception as exc:  # exchange unreachable: retry on the next tick
+            log.error("reconcile after error failed: %s", exc)
+            return
+        if problems:
+            for prob in problems:
+                self.store.log("reconcile", problem=prob)
+            self.store.data["killed"] = True
+            self.store.log("kill", reason="records disagree with the exchange after an error; "
+                                          "no new trades until checked and resumed")
+        self.store.save()
+
+    def finish(self, reason: str) -> None:
+        """Close everything at market and write a final summary (used by loop.stop_at)."""
+        prices = self.client.futures_prices()
+        if self.store.data["positions"]:
+            self.broker.close_all(prices, reason)
+        st = self.store.data
+        closed = st.get("closed", [])
+        wins = [c for c in closed if c.get("realized", 0) > 0]
+        total = sum(c.get("realized", 0) for c in closed)
+        self.store.log("alert", message=(f"{reason}: {len(closed)} trades, {len(wins)} winners, "
+                                         f"realized P&L {total:+.2f} USDT"))
+        self.store.save()

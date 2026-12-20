@@ -248,6 +248,22 @@ Notes:
   the entry order itself (position-level, mark price), so a position never exists without one.
 - Real money needs `"bybit": {"demo": false}` **and** `AMAGENT_ALLOW_MAINNET=1`.
 
+### Forward test: "Lana v1" on Bybit demo
+
+`config/lana.json` + `amagent/scoring_lana.py` reproduce the rules from the photographed repo:
+top 3 futures gainers, long only, 3x, stop 20% below entry, attention only ranks candidates,
+her staged take-profit in the 15-minute rescan. 1,000 USDT of the demo balance, three slots.
+
+```bash
+./deploy/install-lana-macos.sh 10      # own service (com.amagent.lana), ends itself after 10 days
+cd ~/.amagent/app && python3 -m amagent --config ~/.amagent/lana-run.json --live status
+./deploy/uninstall-lana-macos.sh       # stop early (positions stay open; use `kill` to close)
+```
+
+Backtested, these rules lost 95-100% over the year and on her own dates (3-11 Apr 2026);
+the forward test checks that on live prices. Don't share the demo account with other runs:
+the agent refuses to start if Bybit holds positions it doesn't know about.
+
 ## Configuration
 
 Everything (thresholds, limits, intervals) is in `config/default.json`. Override any subset:

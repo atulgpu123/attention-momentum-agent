@@ -1,0 +1,33 @@
+{
+  "_about": "Forward test of 'Lana v1' on Bybit demo money. See amagent/scoring_lana.py.",
+  "instance": "bybit-lana-demo",
+  "exchange": "bybit",
+  "bybit": {"demo": true},
+  "scoring": {"profile": "lana"},
+  "lana": {"top_gainers": 3, "leverage": 3, "stop_pct": 20.0},
+  "universe": {"max_candidates": 60},
+  "loop": {"scan_interval_minutes": 15},
+  "risk": {
+    "stop_mode": "percent",
+    "stop_pct": 20.0,
+    "max_position_pct": 33.0,
+    "max_concurrent": 3,
+    "max_leverage": 3,
+    "candidate_leverage": 3,
+    "first_trade_leverage": 3,
+    "trade_verdicts": ["STRONG_CANDIDATE"],
+    "max_capital_usd": 1000,
+    "max_trades_per_day": 20,
+    "max_daily_loss_pct": 100,
+    "max_weekly_drawdown_pct": 100,
+    "_note": "her v1 had no daily/weekly limits; 1,000 USDT of the demo balance, 3 slots of ~330 margin x3"
+  },
+  "rescan": {
+    "interval_minutes": 15,
+    "stage1_roe_pct": 5.0, "stage1_sell_frac": 0.05,
+    "stage2_roe_pct": 10.0, "stage2_sell_frac": 0.10, "stage2_lock_pct": 3.0,
+    "stage3_roe_pct": 20.0, "stage3_sell_frac": 0.15, "trail_pct": 5.0,
+    "emergency_from_roe_pct": 20.0, "emergency_to_roe_pct": 10.0, "emergency_sell_frac": 0.5,
+    "time_stop_hours": null
+  }
+}
