@@ -60,6 +60,15 @@ class AdoptionRuleTests(unittest.TestCase):
             self.assertNotEqual(tuner.passes(dict(good, **change), self.CUR, self.T), [], change)
 
 
+    def test_must_pass_on_every_shifted_window(self):
+        good = dict(self.CUR, median_q=7.0)
+        cur = {"windows": [self.CUR, self.CUR, self.CUR]}
+        self.assertEqual(tuner.passes_all({"windows": [good, good, good]}, cur, self.T), [])
+        fails = tuner.passes_all({"windows": [good, dict(good, worst_q=-12.0), good]}, cur, self.T)
+        self.assertEqual(len(fails), 1)
+        self.assertTrue(fails[0].startswith("window 2:"))
+
+
 class LearnedConfigTests(unittest.TestCase):
     def test_layering_and_lana_opt_out(self):
         with tempfile.TemporaryDirectory() as d:
@@ -109,13 +118,13 @@ class TuneRunTests(unittest.TestCase):
                     mock.patch.object(tuner, "load_series", lambda *a, **k: series), \
                     mock.patch.object(tuner.time, "time", lambda: end / 1000):
                 if force_pass:
-                    real = tuner.passes
+                    real = tuner.passes_all
                     def patched(c, cur, t):
                         if c["name"] != force_pass:
                             return real(c, cur, t) or ["x"]
                         confirming = t["min_gain_pct"] == 0.0
                         return ["worse on the longer test"] if (confirming and fail_confirm) else []
-                    with mock.patch.object(tuner, "passes", patched):
+                    with mock.patch.object(tuner, "passes_all", patched):
                         rep = tuner.tune(cfg, workers=1)
                 else:
                     rep = tuner.tune(cfg, workers=1)
@@ -130,6 +139,7 @@ class TuneRunTests(unittest.TestCase):
         self.assertEqual(len(names), len(tuner.candidates(cfg_loose())))
         for r in rep["results"]:
             self.assertEqual(len(r["quarters"]), 4)
+            self.assertEqual(len(r["windows"]), 3)          # shifts 0 / 24 / 48 h
         self.assertEqual(len(hist), 1)
         if rep["adopted"] is None:
             self.assertIsNone(learned)

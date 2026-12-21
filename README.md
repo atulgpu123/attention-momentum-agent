@@ -167,6 +167,12 @@ the best price, starting from +20% ROE, without the "sell half after a give-back
 
 The gain is mostly in the bad times (worst quarter, drawdown); the good quarters are similar.
 
+Backtest quarters move by up to ~10 points when the window shifts by a day, so the choice was
+re-checked on four 3-year windows ending 0-3 days apart. The new trail won on all four
+(median quarter +6.5…+7.9 vs +2.7…+4.7, worst quarter -11.4…-15.7 vs -15.9…-21.9,
+drawdown 25 vs 31 every time). The weekly tuner now judges every candidate on three windows
+shifted by 0, 24 and 48 hours and needs it to pass on all three.
+
 **Weekly self-tuning** (`amagent/tuner.py`, `python3 -m amagent tune`, scheduled by
 `deploy/install-tuner-macos.sh` for Sundays 04:00): re-tests the current settings against
 one-step changes to the trail, when it starts, the breakeven point, the stop width and the

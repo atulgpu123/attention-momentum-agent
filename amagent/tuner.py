@@ -92,8 +92,9 @@ def candidates(cfg: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
 # ---- evaluation (fork-based pool shares the loaded data without copying it) -------------
 _SERIES: Dict[str, Any] = {}
 _BASE: Dict[str, Any] = {}
-_PERIODS: List[Tuple[int, int]] = []
-_WHOLE: Tuple[int, int] = (0, 0)
+# each window: (quarters, whole period); the same window shifted by a day or two gives
+# noticeably different quarter results, so candidates are judged on several shifts
+_WINDOWS: List[Tuple[List[Tuple[int, int]], Tuple[int, int]]] = []
 
 
 def _run(cfg: Dict[str, Any], a: int, b: int) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
@@ -125,16 +126,19 @@ def _evaluate(item: Tuple[str, Dict[str, Any]]) -> Dict[str, Any]:
     cfg = copy.deepcopy(_BASE)
     for k, v in over.items():
         _set(cfg, k, v)
-    quarters = [_run(cfg, a, b)[0]["return_pct"] for a, b in _PERIODS]
-    whole, trades = _run(cfg, *_WHOLE)
-    pnl = sorted(t["realized"] for t in trades)
     bal = cfg["paper"]["starting_balance"]
-    return {"name": name, "over": over, "quarters": quarters,
-            "median_q": statistics.median(quarters), "worst_q": min(quarters),
-            "total": whole["return_pct"], "max_dd": whole["max_drawdown_pct"],
-            "trades": whole["trades"],
-            "ex_best3": round(sum(pnl[:-3]) / bal * 100, 1) if len(pnl) > 3 else 0.0,
-            "giveback": giveback(trades)}
+    windows = []
+    for periods, whole_span in _WINDOWS:
+        quarters = [_run(cfg, a, b)[0]["return_pct"] for a, b in periods]
+        whole, trades = _run(cfg, *whole_span)
+        pnl = sorted(t["realized"] for t in trades)
+        windows.append({"quarters": quarters,
+                        "median_q": statistics.median(quarters), "worst_q": min(quarters),
+                        "total": whole["return_pct"], "max_dd": whole["max_drawdown_pct"],
+                        "trades": whole["trades"],
+                        "ex_best3": round(sum(pnl[:-3]) / bal * 100, 1) if len(pnl) > 3 else 0.0,
+                        "giveback": giveback(trades)})
+    return {"name": name, "over": over, **windows[0], "windows": windows}
 
 
 def passes(c: Dict[str, Any], cur: Dict[str, Any], t: Dict[str, Any]) -> List[str]:
@@ -153,6 +157,14 @@ def passes(c: Dict[str, Any], cur: Dict[str, Any], t: Dict[str, Any]) -> List[st
     return why
 
 
+def passes_all(c: Dict[str, Any], cur: Dict[str, Any], t: Dict[str, Any]) -> List[str]:
+    """The adoption rule must hold on every shifted window."""
+    why = []
+    for k, (cw, uw) in enumerate(zip(c["windows"], cur["windows"])):
+        why += [f"window {k + 1}: {w}" for w in passes(cw, uw, t)]
+    return why
+
+
 def real_trades(cfg: Dict[str, Any], since_days: int) -> List[Dict[str, Any]]:
     path = DATA_DIR / "paper" / "state.json"
     if not path.exists():
@@ -168,14 +180,19 @@ def real_trades(cfg: Dict[str, Any], since_days: int) -> List[Dict[str, Any]]:
     return out
 
 
-def _windows(end: int, days: int, quarters: int) -> Tuple[List[Tuple[int, int]], Tuple[int, int]]:
-    start = end - days * DAY_MS
-    span = (end - start) // quarters
-    return ([(start + k * span, start + (k + 1) * span if k < quarters - 1 else end)
-             for k in range(quarters)], (start, end))
+def _windows(end: int, days: int, quarters: int, shifts: List[int]):
+    """One (quarters, whole) window per shift, each ending `shift` hours before `end`."""
+    out = []
+    for sh in shifts:
+        e = end - sh * HOUR_MS
+        start = e - days * DAY_MS
+        span = (e - start) // quarters
+        out.append(([(start + k * span, start + (k + 1) * span if k < quarters - 1 else e)
+                     for k in range(quarters)], (start, e)))
+    return out
 
 
-def _load(cfg: Dict[str, Any], exchange: str, days: int, end: int, cache: Path) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+def _load(cfg: Dict[str, Any], exchange: str, days: int, end: int, cache: Path, extra_h: int = 0) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Series for the window ending at `end`, and the config to backtest them with."""
     bcfg = copy.deepcopy(cfg)
     bcfg["backtest"]["universe_top_n"] = cfg["tuning"]["universe_top_n"]
@@ -187,13 +204,13 @@ def _load(cfg: Dict[str, Any], exchange: str, days: int, end: int, cache: Path) 
     else:
         client = PublicClient(cfg["backtest"]["delay_seconds"], cfg["http"]["timeout_seconds"])
         history = History(client, cache / "binance")
-    return load_series(bcfg, history, client, end - days * DAY_MS, end), bcfg
+    return load_series(bcfg, history, client, end - days * DAY_MS - extra_h * HOUR_MS, end), bcfg
 
 
-def _evaluate_all(series: Dict[str, Any], base: Dict[str, Any], periods: List[Tuple[int, int]],
-                  whole: Tuple[int, int], cands: Dict[str, Dict[str, Any]], workers: int) -> List[Dict[str, Any]]:
-    global _SERIES, _BASE, _PERIODS, _WHOLE
-    _SERIES, _BASE, _PERIODS, _WHOLE = series, base, periods, whole
+def _evaluate_all(series: Dict[str, Any], base: Dict[str, Any], windows: List[Any],
+                  cands: Dict[str, Dict[str, Any]], workers: int) -> List[Dict[str, Any]]:
+    global _SERIES, _BASE, _WINDOWS
+    _SERIES, _BASE, _WINDOWS = series, base, windows
     with mp.get_context("fork").Pool(workers) as pool:
         return pool.map(_evaluate, list(cands.items()))
 
@@ -210,16 +227,17 @@ def tune(cfg: Dict[str, Any], dry_run: bool = False, workers: Optional[int] = No
         (cache / f"window_{end}").mkdir(parents=True)
 
     # 1. screening on the latest year
-    series, bcfg = _load(cfg, "binance", t["days"], end, cache)
-    periods, whole = _windows(end, t["days"], t["quarters"])
+    shifts = list(t.get("shifts_hours") or [0])
+    series, bcfg = _load(cfg, "binance", t["days"], end, cache, max(shifts))
+    windows = _windows(end, t["days"], t["quarters"], shifts)
     cands = candidates(cfg)
     log.info("tuning: %d candidates on %d symbols, %d quarters", len(cands), len(series), t["quarters"])
-    results = _evaluate_all(series, bcfg, periods, whole, cands, workers)
+    results = _evaluate_all(series, bcfg, windows, cands, workers)
     symbols = len(series)
     del series
     cur = next(r for r in results if r["name"] == "current")
     for r in results:
-        r["fails"] = [] if r is cur else passes(r, cur, t)
+        r["fails"] = [] if r is cur else passes_all(r, cur, t)
     screened = sorted((r for r in results if r is not cur and not r["fails"]),
                       key=lambda r: (r["median_q"], r["worst_q"]), reverse=True)[:t["max_confirm"]]
 
@@ -234,16 +252,16 @@ def tune(cfg: Dict[str, Any], dry_run: bool = False, workers: Optional[int] = No
             if not survivors:
                 break
             log.info("confirming %d candidate(s) on %s %dd", len(survivors), w["exchange"], w["days"])
-            series, ccfg = _load(cfg, w["exchange"], w["days"], end, cache)
-            p2, w2 = _windows(end, w["days"], w["quarters"])
+            series, ccfg = _load(cfg, w["exchange"], w["days"], end, cache, max(shifts))
+            w2 = _windows(end, w["days"], w["quarters"], shifts)
             sub = {"current": {}} | {n: r["over"] for n, r in survivors.items()}
-            res = _evaluate_all(series, ccfg, p2, w2, sub, workers)
+            res = _evaluate_all(series, ccfg, w2, sub, workers)
             del series
             ccur = next(r for r in res if r["name"] == "current")
             for r in res:
                 if r is ccur:
                     continue
-                r["fails"] = passes(r, ccur, loose)
+                r["fails"] = passes_all(r, ccur, loose)
                 confirmations.append({"window": w, "current": ccur, "candidate": r})
                 if r["fails"]:
                     survivors.pop(r["name"], None)

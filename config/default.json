@@ -226,6 +226,11 @@
         "days": 365,
         "quarters": 4
       }
+    ],
+    "shifts_hours": [
+      0,
+      24,
+      48
     ]
   }
 }
