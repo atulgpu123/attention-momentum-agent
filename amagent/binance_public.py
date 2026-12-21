@@ -1,6 +1,7 @@
 """Read-only client for Binance's documented public REST endpoints (spot + USDT-M futures)."""
 from __future__ import annotations
 
+import http.client
 import json
 import time
 import urllib.error
@@ -37,7 +38,10 @@ def http_json(url: str, method: str = "GET", headers: Optional[Dict[str, str]] =
                 raise HttpError(exc.code, body) from None
             retry_after = exc.headers.get("Retry-After")
             time.sleep(float(retry_after) if retry_after else delay)
-        except (urllib.error.URLError, TimeoutError):
+        except (OSError, http.client.HTTPException, ValueError):
+            # network trouble: URLError, socket.timeout (not a TimeoutError before Python 3.10),
+            # connection resets, SSL errors, truncated or garbled bodies. Signed order calls
+            # pass retries=0, so an order is never sent twice.
             if attempt == retries:
                 raise
             time.sleep(delay)

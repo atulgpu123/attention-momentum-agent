@@ -446,13 +446,13 @@ def load_series(cfg: Dict[str, Any], history: History, client: PublicClient,
             if len(k) < 48:
                 continue
             f = history.funding(sym, fetch_start, end_ms)
-        except HttpError as exc:  # nothing was cached; the next run retries this symbol
+        except (HttpError, OSError, ValueError) as exc:  # nothing cached; next run retries it
             log.warning("skipping %s: %s", sym, exc)
             skipped.append(sym)
             continue
         try:
             oi = history.open_interest(sym, oi_start, end_ms)
-        except HttpError as exc:
+        except (HttpError, OSError, ValueError) as exc:
             log.warning("%s: no open-interest history (%s)", sym, exc)
             oi = []
         out[sym] = Series.from_raw(sym, k, perps.get(sym), f, oi)

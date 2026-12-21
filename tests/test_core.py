@@ -298,3 +298,37 @@ class AutoAttentionTests(unittest.TestCase):
             sig = st.signals()
             self.assertEqual(set(sig), {"ENJUSDT", "SOLUSDT", "PONSUSDT"})
             self.assertEqual(sig["ENJUSDT"].sources, ["manual"])
+
+
+
+class HttpRetryTests(unittest.TestCase):
+    def test_read_timeout_is_retried(self):
+        import socket
+        from unittest import mock
+        from amagent import binance_public as bp
+        calls = {"n": 0}
+        class Resp:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return b'{"ok": 1}'
+        def fake(req, timeout=0):
+            calls["n"] += 1
+            if calls["n"] < 3:
+                raise socket.timeout("The read operation timed out")
+            return Resp()
+        with mock.patch.object(bp.urllib.request, "urlopen", fake), mock.patch.object(bp.time, "sleep", lambda s: None):
+            self.assertEqual(bp.http_json("https://example.invalid/x"), {"ok": 1})
+        self.assertEqual(calls["n"], 3)
+
+    def test_no_retry_when_retries_zero(self):
+        import socket
+        from unittest import mock
+        from amagent import binance_public as bp
+        calls = {"n": 0}
+        def fake(req, timeout=0):
+            calls["n"] += 1
+            raise socket.timeout("timed out")
+        with mock.patch.object(bp.urllib.request, "urlopen", fake), mock.patch.object(bp.time, "sleep", lambda s: None):
+            with self.assertRaises(OSError):
+                bp.http_json("https://example.invalid/order", method="POST", retries=0)
+        self.assertEqual(calls["n"], 1)
