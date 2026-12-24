@@ -202,6 +202,10 @@ class Backtester:
         liquid = [r for r in rows if r[3] >= u["min_quote_volume_usd"]]
         gainers = sorted(liquid, key=lambda r: r[2], reverse=True)[: u["gainers_top_n"]]
         rank = {r[0]: k + 1 for k, r in enumerate(gainers)}
+        losers = []
+        if (self.cfg.get("lana") or {}).get("short") == "losers":
+            losers = sorted(liquid, key=lambda r: r[2])[: u["gainers_top_n"]]
+        lrank = {r[0]: k + 1 for k, r in enumerate(losers)}
         oi_hits = []
         for sym, i, chg24, _ in sorted(liquid, key=lambda r: r[3], reverse=True)[: u["oi_scan_top_n"]]:
             f = self.series[sym]
@@ -211,7 +215,7 @@ class Backtester:
             if now_v and then_v and pct(now_v, then_v) >= c["oi_surge_pct"] and abs(chg24) <= c["oi_flat_price_pct"]:
                 oi_hits.append(sym)
         ordered: List[str] = []
-        for sym in [r[0] for r in gainers] + oi_hits:
+        for sym in [r[0] for r in gainers] + [r[0] for r in losers] + oi_hits:
             if sym not in ordered:
                 ordered.append(sym)
         picks = []
@@ -220,7 +224,7 @@ class Backtester:
             f = s.features(s.idx[T])
             if f is None:
                 continue
-            sc = score_candidate(f, None, rank.get(sym), self.cfg)
+            sc = score_candidate(f, None, rank.get(sym), self.cfg, lrank.get(sym))
             if sc.verdict in self.cfg["risk"]["trade_verdicts"] and sc.direction in ("LONG", "SHORT") and sc.leverage > 0:
                 picks.append({"symbol": sym, "signal_ms": T + HOUR_MS, "score": sc.score,
                               "direction": sc.direction, "leverage": sc.leverage,

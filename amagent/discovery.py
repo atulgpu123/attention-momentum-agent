@@ -24,9 +24,9 @@ def tradable_perpetuals(info: Dict[str, Any], quote: str) -> Dict[str, Optional[
 
 
 def gainers(tickers: List[Dict[str, Any]], universe: Dict[str, Any], min_volume: float,
-            top_n: int) -> List[str]:
+            top_n: int, losers: bool = False) -> List[str]:
     rows = [t for t in tickers if t["symbol"] in universe and float(t["quoteVolume"]) >= min_volume]
-    rows.sort(key=lambda t: float(t["priceChangePercent"]), reverse=True)
+    rows.sort(key=lambda t: float(t["priceChangePercent"]), reverse=not losers)
     return [t["symbol"] for t in rows[:top_n]]
 
 
@@ -71,6 +71,10 @@ class Scanner:
 
         gainer_list = gainers(tickers, universe, u["min_quote_volume_usd"], u["gainers_top_n"])
         gainer_rank = {s: i + 1 for i, s in enumerate(gainer_list)}
+        loser_list: List[str] = []
+        if (self.cfg.get("lana") or {}).get("short") == "losers":
+            loser_list = gainers(tickers, universe, u["min_quote_volume_usd"], u["gainers_top_n"], losers=True)
+        loser_rank = {s: i + 1 for i, s in enumerate(loser_list)}
         oi_hits = oi_divergence_scan(self.client, tickers, universe, u["min_quote_volume_usd"],
                                      u["oi_scan_top_n"], c["oi_surge_pct"], c["oi_flat_price_pct"])
         attention_syms = [s for s in attention if s in universe]
@@ -79,7 +83,7 @@ class Scanner:
             log.warning("attention symbols with no USDT perpetual (ignored): %s", ", ".join(unknown))
 
         ordered: List[str] = []
-        for s in attention_syms + gainer_list + oi_hits:
+        for s in attention_syms + gainer_list + loser_list + oi_hits:
             if s not in ordered:
                 ordered.append(s)
         ordered = ordered[: u["max_candidates"]]
@@ -103,6 +107,7 @@ class Scanner:
             except (HttpError, KeyError, ValueError) as exc:
                 log.warning("skipping %s: %s", sym, exc)
                 continue
-            results.append(score_candidate(f, attention.get(sym), gainer_rank.get(sym), self.cfg))
+            results.append(score_candidate(f, attention.get(sym), gainer_rank.get(sym), self.cfg,
+                                           loser_rank.get(sym)))
         results.sort(key=lambda r: r.score, reverse=True)
         return results

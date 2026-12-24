@@ -68,13 +68,13 @@ def choose_direction(f: Features, att: Optional[AttentionSignal], c: Dict[str, A
 
 
 def score_candidate(f: Features, att: Optional[AttentionSignal], gainer_rank: Optional[int],
-                    cfg: Dict[str, Any]) -> Scored:
+                    cfg: Dict[str, Any], loser_rank: Optional[int] = None) -> Scored:
     if cfg["scoring"].get("profile") == "v2":
         from .scoring_v2 import score_v2
         return score_v2(f, att, gainer_rank, cfg)
     if cfg["scoring"].get("profile") == "lana":
         from .scoring_lana import score_lana
-        return score_lana(f, att, gainer_rank, cfg)
+        return score_lana(f, att, gainer_rank, cfg, loser_rank)
     c = cfg["scoring"]
     r = cfg["risk"]
     reasons: List[str] = []

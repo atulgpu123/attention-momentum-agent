@@ -9,7 +9,7 @@ from amagent.attention import AttentionSignal, AttentionStore
 from amagent.broker import PaperBroker
 from amagent.config import DEFAULT_CONFIG, load_config
 from amagent.risk import size_position, sizing_balance
-from amagent.scoring import LONG, NONE, STRONG, WATCHLIST, score_candidate
+from amagent.scoring import LONG, NONE, SHORT, STRONG, WATCHLIST, score_candidate
 from amagent.state import StateStore
 from tests.test_core import feat
 
@@ -38,6 +38,24 @@ class LanaSelectionTests(unittest.TestCase):
 
     def test_never_short_even_when_falling(self):
         r = score_candidate(feat(chg_24h_pct=-5.0, chg_7d_pct=-30.0), None, 1, self.cfg)
+        self.assertEqual(r.direction, NONE)
+
+    def test_short_losers_extension(self):
+        self.cfg["lana"]["short"] = "losers"
+        r = score_candidate(feat(chg_24h_pct=-25.0), None, None, self.cfg, loser_rank=1)
+        self.assertEqual((r.verdict, r.direction, r.leverage, r.stop_pct), (STRONG, SHORT, 3, 20.0))
+        self.assertEqual(score_candidate(feat(chg_24h_pct=-25.0), None, None, self.cfg, loser_rank=4).direction, NONE)
+        self.assertEqual(score_candidate(feat(chg_24h_pct=40.0), None, 1, self.cfg).direction, LONG)  # longs kept
+        self.cfg["lana"]["long"] = False
+        self.assertEqual(score_candidate(feat(chg_24h_pct=40.0), None, 1, self.cfg).direction, NONE)
+
+    def test_fade_shorts_the_gainers(self):
+        self.cfg["lana"]["short"] = "fade"
+        r = score_candidate(feat(chg_24h_pct=40.0), None, 1, self.cfg)
+        self.assertEqual((r.direction, r.stop_pct), (SHORT, 20.0))
+
+    def test_losers_ignored_when_short_off(self):
+        r = score_candidate(feat(chg_24h_pct=-25.0), None, None, self.cfg, loser_rank=1)
         self.assertEqual(r.direction, NONE)
 
     def test_attention_ranks_first(self):
