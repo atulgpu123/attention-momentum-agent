@@ -98,3 +98,22 @@ The 480x claim does not survive testing: the documented rules lose almost everyt
 year and on the claimed dates, and never come close to 480x in any 8-day window. A few lucky
 trades at maximum leverage, or selective posting, explain the claim better than a repeatable
 edge. The forward test checks this on live prices.
+
+## Short extension (tested 25 Dec 2026)
+
+`lana.short = "losers"` also shorts the top-3 24h losers; `"fade"` shorts the top gainers;
+`lana.long = false` drops longs. Same sizing ($1000, 3 slots, 3x, 20% stop, her staged exits),
+quarterly walk-forward, `research/lana_short_backtest.py`. Full-period return / worst quarter:
+
+| variant | Binance 1y | Bybit 1y | Binance 3y |
+|---|---|---|---|
+| A long gainers (Lana v1) | -99 / -110 | +643 / -106 | -100 / -99 |
+| B long gainers + short losers | -70 / -99 | -103 / -103 | -93 / -99 |
+| C short losers only | -99 / -99 | -99 / -100 | -99 / -100 |
+| D short top gainers (fade) | -100 / -100 | -101 / -104 | -100 / -102 |
+| E A + BTC 20d trend filter | -94 / -99 | -105 / -95 | -100 / -99 |
+| F B + BTC 20d trend filter | +140 / -99 | -101 / -100 | -100 / -100 |
+
+Verdict: shorts do not rescue it. Every variant wipes out its capital in at least one quarter
+on every dataset; the losses come from the 20% stop at 3x against small staged profits, not
+from the direction. Off by default.
