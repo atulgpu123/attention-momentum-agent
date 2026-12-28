@@ -54,6 +54,22 @@ class LanaSelectionTests(unittest.TestCase):
         r = score_candidate(feat(chg_24h_pct=40.0), None, 1, self.cfg)
         self.assertEqual((r.direction, r.stop_pct), (SHORT, 20.0))
 
+    def test_chase_cap(self):
+        self.cfg["lana"]["max_24h_pct"] = 40.0
+        self.assertEqual(score_candidate(feat(chg_24h_pct=60.0), None, 1, self.cfg).direction, NONE)
+        self.assertEqual(score_candidate(feat(chg_24h_pct=30.0), None, 1, self.cfg).direction, LONG)
+
+    def test_v2_loss_rules(self):
+        c = load_config(str(Path(DEFAULT_CONFIG).parent / "lana-v2.json"))
+        r = score_candidate(feat(chg_24h_pct=40.0), None, 1, c)
+        self.assertEqual((r.direction, r.leverage, r.stop_pct), (LONG, 3, None))
+        for atr in (6.0, 20.0, 60.0):   # stop from volatility, clamped 5-20%; a stop-out costs ~$20
+            s = size_position(sizing_balance(50_000.0, c["risk"]), 10.0, LONG, 3, c["risk"],
+                              atr_pct=atr, stop_pct_override=r.stop_pct)
+            self.assertTrue(8.0 <= s.stop_price <= 9.5)
+            self.assertAlmostEqual(s.risk_usd, 20.0)
+        self.assertEqual((c["rescan"]["time_stop_hours"], c["rescan"]["time_stop_min_peak_roe_pct"]), (24, 5.0))
+
     def test_losers_ignored_when_short_off(self):
         r = score_candidate(feat(chg_24h_pct=-25.0), None, None, self.cfg, loser_rank=1)
         self.assertEqual(r.direction, NONE)

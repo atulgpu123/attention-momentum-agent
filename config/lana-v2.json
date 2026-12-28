@@ -1,0 +1,59 @@
+{
+  "use_learned": false,
+  "_about": "Lana v2: her v1 entries (top-3 futures gainers, long 3x) with three loss rules: (1) exit if a trade has not reached +5% ROE within 24h; (2+3) stop distance from volatility (0.5 x daily ATR, clamped 5-20%), size so a stop-out loses 2% of the $1000 pot (~$20, not ~$200).",
+  "instance": "lana-v2-paper",
+  "exchange": "bybit",
+  "bybit": {
+    "demo": true
+  },
+  "scoring": {
+    "profile": "lana"
+  },
+  "lana": {
+    "top_gainers": 3,
+    "leverage": 3,
+    "stop_pct": null
+  },
+  "universe": {
+    "max_candidates": 60
+  },
+  "loop": {
+    "scan_interval_minutes": 15
+  },
+  "risk": {
+    "stop_mode": "atr",
+    "stop_pct": 5.0,
+    "max_position_pct": 33.0,
+    "max_concurrent": 3,
+    "max_leverage": 3,
+    "candidate_leverage": 3,
+    "first_trade_leverage": 3,
+    "trade_verdicts": [
+      "STRONG_CANDIDATE"
+    ],
+    "max_capital_usd": 1000,
+    "max_trades_per_day": 20,
+    "max_daily_loss_pct": 100,
+    "max_weekly_drawdown_pct": 100,
+    "_note": "1,000 USDT pot, 3 slots; each stop-out costs ~2% of it",
+    "max_stop_pct": 20.0,
+    "atr_stop_mult": 0.5,
+    "risk_per_trade_pct": 2.0
+  },
+  "rescan": {
+    "interval_minutes": 15,
+    "stage1_roe_pct": 5.0,
+    "stage1_sell_frac": 0.05,
+    "stage2_roe_pct": 10.0,
+    "stage2_sell_frac": 0.1,
+    "stage2_lock_pct": 3.0,
+    "stage3_roe_pct": 20.0,
+    "stage3_sell_frac": 0.15,
+    "trail_pct": 5.0,
+    "emergency_from_roe_pct": 20.0,
+    "emergency_to_roe_pct": 10.0,
+    "emergency_sell_frac": 0.5,
+    "time_stop_hours": 24,
+    "time_stop_min_peak_roe_pct": 5.0
+  }
+}

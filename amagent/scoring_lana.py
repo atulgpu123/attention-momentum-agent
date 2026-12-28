@@ -43,12 +43,18 @@ def score_lana(f: Features, att: Optional[AttentionSignal], gainer_rank: Optiona
     if f.chg_24h_pct <= 0:
         return Scored(f.symbol, 0, WATCHLIST, NONE, 0, ["24h change not positive"],
                       features=f, gainer_rank=gainer_rank, attention=att)
+    cap = lc.get("max_24h_pct")
+    if cap is not None and f.chg_24h_pct > cap:
+        return Scored(f.symbol, 0, WATCHLIST, NONE, 0, [f"already +{f.chg_24h_pct:.0f}% in 24h (cap {cap:.0f}%)"],
+                      features=f, gainer_rank=gainer_rank, attention=att)
     score = 100 - gainer_rank + (50 if hot else 0)
     reasons = [f"gainers #{gainer_rank} (+{f.chg_24h_pct:.0f}% in 24h)"]
     if hot:
         reasons.append("also hot on attention feeds: " + ",".join(att.sources))
     side = SHORT if short == "fade" else LONG
-    reasons.append(f"{side.lower()} {lc['leverage']}x, stop {lc['stop_pct']:.0f}% "
-                   + ("above" if side == SHORT else "below") + " entry")
+    stop = lc.get("stop_pct") or None   # None/0: the risk section sizes the stop (e.g. by volatility)
+    reasons.append(f"{side.lower()} {lc['leverage']}x, " + (
+        f"stop {stop:.0f}% " + ("above" if side == SHORT else "below") + " entry" if stop
+        else "stop set by volatility"))
     return Scored(f.symbol, score, STRONG, side, lc["leverage"], reasons, features=f,
-                  gainer_rank=gainer_rank, attention=att, stop_pct=lc["stop_pct"])
+                  gainer_rank=gainer_rank, attention=att, stop_pct=stop)
