@@ -326,6 +326,17 @@ cd ~/.amagent/app && python3 -m amagent --config ~/.amagent/lana-run.json --live
 ./deploy/uninstall-lana-macos.sh       # stop early (positions stay open; use `kill` to close)
 ```
 
+Lana v2 (`config/lana-v2.json`) keeps her entries but sizes by risk: stop from volatility
+(5-20%), each stop-out costs 2% of the pot (~$20 instead of ~$200), plus a 24h time stop.
+Schedule any Lana config as its own demo or paper run:
+
+```bash
+./deploy/install-lana-run-macos.sh lana-v2-paper config/lana-v2.json paper 10 2026-12-30T18:20:00Z
+./deploy/install-lana-run-macos.sh lana-v2-demo  config/lana-v2.json demo  10   # waits for com.amagent.lana to stop
+```
+
+Results so far (demo forward test, loss-fix backtests, v1 vs v2): [research/LANA.md](research/LANA.md).
+
 Backtested, these rules lost 95-100% over the year and on her own dates (3-11 Apr 2026);
 the forward test checks that on live prices. Don't share the demo account with other runs:
 the agent refuses to start if Bybit holds positions it doesn't know about.

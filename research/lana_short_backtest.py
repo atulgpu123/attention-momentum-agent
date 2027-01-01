@@ -1,6 +1,14 @@
-"""Lana long-only vs short extensions. Quarterly walk-forward on cached series. SERIES/DAYS env."""
+"""Lana variants, quarterly walk-forward on cached series (the 'fixes' research).
+
+    SERIES=series365.pkl DAYS=365 python3 research/lana_short_backtest.py            # short extensions
+    CANDS_FILE=research/lana_candidates/fixes.json SERIES=seriesby.pkl DAYS=365 python3 research/lana_short_backtest.py
+
+SERIES names a pickle in data/backtests/ (built on first use: 'seriesby*' from Bybit, else
+Binance); END is fixed at 2026-12-20 so runs are comparable. $1000 pot, fees + funding."""
 import copy, os, pickle, statistics, sys, multiprocessing as mp
-sys.path.insert(0, "/Users/atul/Downloads/projects/attention-momentum-agent")
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 from amagent.config import load_config
 from amagent.backtest import Backtester, DAY_MS
 
@@ -9,8 +17,22 @@ DAYS = int(os.environ.get("DAYS", "365"))
 END = 1797768000000; START = END - DAYS * DAY_MS
 NQ = DAYS // 91
 Q = [(START + k * 91 * DAY_MS, START + (k + 1) * 91 * DAY_MS if k < NQ - 1 else END) for k in range(NQ)]
-series = pickle.load(open(os.environ.get("SERIES_DIR", ".") + "/" + SER, "rb"))
-base = load_config("/Users/atul/Downloads/projects/attention-momentum-agent/config/lana.json", learned=False)
+PK = str(ROOT / "data" / "backtests" / SER)
+if os.path.exists(PK):
+    series = pickle.load(open(PK, "rb"))
+else:
+    from amagent.backtest import load_series
+    from amagent.config import DATA_DIR
+    if SER.startswith("seriesby"):
+        from amagent.bybit import BybitPublicClient, BybitHistory
+        cl = BybitPublicClient(); hist = BybitHistory(cl, DATA_DIR / "history")
+    else:
+        from amagent.binance_public import PublicClient
+        from amagent.history import History
+        cl = PublicClient(0.3, 20); hist = History(cl, DATA_DIR / "history")
+    series = load_series(load_config(learned=False), hist, cl, START, END)
+    pickle.dump(series, open(PK, "wb"))
+base = load_config(str(ROOT / "config" / "lana.json"), learned=False)
 base["paper"]["taker_fee"] = float(os.environ.get("FEE", "0.0005"))
 
 CANDS = {
@@ -22,6 +44,9 @@ CANDS = {
     "F  B + BTC trend filter":           {"lana.short": "losers", "regime_filter.enabled": True, "regime_filter.sma_days": 20},
 }
 
+
+import json
+if os.environ.get("CANDS_FILE"): CANDS = json.load(open(os.environ["CANDS_FILE"]))
 
 def apply(over):
     cfg = copy.deepcopy(base)

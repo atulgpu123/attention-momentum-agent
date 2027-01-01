@@ -1,0 +1,1 @@
+{"A  Lana now": {}, "v2: ATR 2% + T24 (scheduled)": {"risk.stop_mode": "atr", "lana.stop_pct": 0, "risk.stop_pct": 5.0, "risk.max_stop_pct": 20.0, "risk.risk_per_trade_pct": 2.0, "rescan.time_stop_hours": 24, "rescan.time_stop_min_peak_roe_pct": 5.0}}
